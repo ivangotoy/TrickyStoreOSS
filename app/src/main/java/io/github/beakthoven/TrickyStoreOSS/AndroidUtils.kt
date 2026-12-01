@@ -70,8 +70,11 @@ object AndroidUtils {
             }
     }
 
+    // the hash setupBootHash chose: an already set ro.boot.vbmeta.digest that is not a 64-hex digest cannot be replaced
+    @Volatile private var chosenBootHash: ByteArray? = null
+
     fun setupBootHash() {
-        getBootHashFromProp()?.also { Logger.d("Using boot hash from system property") }
+        chosenBootHash = getBootHashFromProp()?.also { Logger.d("Using boot hash from system property") }
             ?: getBootHashFromAttestation()?.also {
                 Logger.d("Using boot hash from attestation")
                 setBootHashProp(it)
@@ -81,6 +84,10 @@ object AndroidUtils {
                 setBootHashProp(it)
             }
     }
+
+    /** Verified boot hash for the root of trust: the property when it holds a 64-hex digest, else the one setupBootHash chose. */
+    val bootHash: ByteArray?
+        get() = getBootHashFromProp() ?: chosenBootHash
 
     @OptIn(ExperimentalStdlibApi::class)
     fun getBootHashFromProp(): ByteArray? {

@@ -423,7 +423,7 @@ object CertificateGen {
         val attestationVersion = versions.attestation
         val keymasterVersion = versions.keymaster
         val key = AndroidUtils.bootKey
-        val hash = AndroidUtils.getBootHashFromProp()
+        val hash = AndroidUtils.bootHash
         val rootOfTrust =
             DERSequence(arrayOf(DEROctetString(key), ASN1Boolean.TRUE, ASN1Enumerated(0), DEROctetString(hash)))
         val osVersion = ASN1Integer(AndroidUtils.osVersion.toLong())

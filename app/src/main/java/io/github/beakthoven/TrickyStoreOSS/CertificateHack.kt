@@ -190,7 +190,7 @@ object CertificateHack {
         }
 
         if (verifiedBootHash == null) {
-            verifiedBootHash = AndroidUtils.getBootHashFromProp()
+            verifiedBootHash = AndroidUtils.bootHash
         }
 
         val rootOfTrustElements =
