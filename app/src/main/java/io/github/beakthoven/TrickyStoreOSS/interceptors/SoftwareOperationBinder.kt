@@ -189,13 +189,18 @@ private sealed interface OpEngine {
 }
 
 // KeyMint IKeyMintOperation: RSA input longer than the key -> INVALID_INPUT_LENGTH from update(), and finish()
-// must consume all data or return INVALID_INPUT_LENGTH (providers would fail later with another error, or throw raw)
-private class RsaInputLimit(private val updateMax: Int, private val finishMax: Int) {
+// must consume all data or return INVALID_INPUT_LENGTH (providers would fail later with another error, or throw raw);
+// PaddingMode NONE decryption takes exactly the key size (finishMin)
+private class RsaInputLimit(private val updateMax: Int, private val finishMax: Int, private val finishMin: Int = 0) {
     private var received = 0L
 
     fun onUpdate(data: ByteArray?) = add(data, updateMax)
 
-    fun onFinish(data: ByteArray?) = add(data, finishMax)
+    fun onFinish(data: ByteArray?) {
+        add(data, finishMax)
+        if (received < finishMin)
+            throw ServiceSpecificException(KeymasterDefs.KM_ERROR_INVALID_INPUT_LENGTH, "Input shorter than the RSA key")
+    }
 
     private fun add(data: ByteArray?, max: Int) {
         if (data != null) received += data.size
@@ -451,10 +456,10 @@ private constructor(
                                 )
                             KeyPurpose.ENCRYPT,
                             KeyPurpose.DECRYPT ->
-                                CipherEngine(
-                                    buildCipher(p, op, digest, effective.mgfDigest, padding, blockMode, info, purpose),
-                                    rsaKeyBytes?.let { RsaInputLimit(it, it) },
-                                )
+                                buildCipher(p, op, digest, effective.mgfDigest, padding, blockMode, info, purpose).let { cipher ->
+                                    val unpaddedDecrypt = purpose == KeyPurpose.DECRYPT && cipher.algorithm.endsWith("/NoPadding")
+                                    CipherEngine(cipher, rsaKeyBytes?.let { RsaInputLimit(it, it, if (unpaddedDecrypt) it else 0) })
+                                }
                             else ->
                                 throw ServiceSpecificException(
                                     KeymasterDefs.KM_ERROR_UNSUPPORTED_PURPOSE,
