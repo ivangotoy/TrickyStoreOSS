@@ -33,7 +33,8 @@ for kind in ok failed; do
   mkdir -p "$w/.forgejo"
   cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
   if [ "$kind" = ok ]; then
-    printf 'build() { echo zip > "$OUT/module.zip"; }\n' > "$w/.forgejo/module-ci.conf"
+    printf 'build() { echo zip > "$OUT/module.zip"; tr "\\000" "\\n" < /proc/$$/environ | sed "s/=.*//" > "$HOME/env-names"; }\n' \
+      > "$w/.forgejo/module-ci.conf"
   else
     printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$w/.forgejo/module-ci.conf"
   fi
@@ -41,10 +42,17 @@ for kind in ok failed; do
     fail "$kind: fixture repo"
   : > "$w/setpriv.log"
   rc=0
+  # the caller's environment also holds a signing-secret name, an unrelated name and a name that
+  # is not a shell identifier: the build user (merged upstream code) gets none of them
   (cd "$w" && env PATH="$TMP/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
-    REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+    REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" SIGN_KEY_PASSWORD="$(printf 'fake-%s' "$$")" \
+    UNRELATED_NAME=1 'not.an.identifier=1' bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   if [ "$kind" = ok ]; then
     [ "$rc" -eq 0 ] && [ -f "$w/.ci-out/module.zip" ] || fail "passing build: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+    [ -s "$w/.ci-home/env-names" ] || fail "passing build: build() environment not recorded"
+    extra=$(grep -v -x -E 'PATH|GIT_HTTP_LOW_SPEED_LIMIT|GIT_HTTP_LOW_SPEED_TIME|HOME|LANG|GRADLE_USER_HOME|JAVA_HOME|JAVA_HOME_21|JAVA_HOME_26|ANDROID_HOME|ANDROID_SDK_ROOT|SERVER_URL|REPOSITORY|BASE_SHA|OUT|PWD|OLDPWD|SHLVL|_' \
+      "$w/.ci-home/env-names" | tr '\n' ' ')
+    [ -z "$extra" ] || fail "passing build: build user got variables outside the fixed set: $extra"
   else
     [ "$rc" -ne 0 ] && grep -q "stub build failed" "$w/out.log" || fail "failing build: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
   fi
