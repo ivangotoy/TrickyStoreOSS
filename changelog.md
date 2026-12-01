@@ -35,3 +35,8 @@
 - Keybox: an EC private key in SEC1 form (`EC PRIVATE KEY`) without its optional public key now loads; the public key is derived from the private key instead of the keybox being rejected.
 - Software key operations: the RSA signing (Digest NONE) and decryption engines end the operation with KM_ERROR_INVALID_INPUT_LENGTH when the input is longer than the key allows, instead of a later VERIFICATION_FAILED or a raw provider exception.
 - Supervisor (service.sh): two workers reclaiming the same stale lock from an earlier boot can no longer both start the daemon; the stale lock is renamed off the lock path before it is deleted.
+
+### Fork fixes after v3.1.0-274-1a49e77-release-ci7
+
+- Verified boot hash: the hash chosen at daemon start (TEE hash or random) is kept and used for generated and hacked attestations when `ro.boot.vbmeta.digest` is already set to something other than a 64-hex digest and cannot be replaced; before, the builders read only the property and got no hash (DEROctetString(null) throws).
+- Software key operations: RSA encryption and decryption with a signature padding (PSS or PKCS#1 v1.5 signing) now end with KM_ERROR_UNSUPPORTED_PADDING_MODE at begin, as in the AOSP reference KeyMint, instead of running as raw or PKCS#1 decryption.
