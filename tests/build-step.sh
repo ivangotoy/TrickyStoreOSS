@@ -155,14 +155,23 @@ shape zip-hardlink '.ci-out/module.zip is not a regular file' "ln '$V/zip' \"\$O
 
 # The kill is asynchronous: .ci-out is used only once no process of the build uid (1000) is left but
 # zombies. A fake proc root (CI_PROC_ROOT) stands in for /proc; the stub setpriv kills nothing.
-# fakeproc <dir> <pid> <state letter> <real uid>
+# fakeproc <dir> <pid> <state letter> <real uid> [<tid> <state letter>]: a process (its leader is also
+# task <pid>) and optionally a second thread
+fakestatus() {
+  printf 'Name:\tfake\nState:\t%s (fake)\nTgid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$4" "$4" "$4" > "$1"
+}
 fakeproc() {
-  mkdir -p "$1/$2"
-  printf 'Name:\tfake\nState:\t%s (fake)\nTgid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$3" "$2" "$4" "$4" "$4" "$4" > "$1/$2/status"
+  mkdir -p "$1/$2/task/$2"
+  fakestatus "$1/$2/status" "$3" "$2" "$4"
+  fakestatus "$1/$2/task/$2/status" "$3" "$2" "$4"
+  if [ $# -ge 6 ]; then
+    mkdir -p "$1/$2/task/$5"
+    fakestatus "$1/$2/task/$5/status" "$6" "$2" "$4"
+  fi
 }
 updesc="$zip; printf 'up 0123\\n' > \"\$OUT/upstream-desc\""
 proc=$TMP/proc-zombie
-fakeproc "$proc" 4242 Z 1000
+fakeproc "$proc" 4242 Z 1000 4250 Z
 fakeproc "$proc" 4243 S 0
 shape proc-zombie-only ok "$updesc"
 [ "$(cat "$TMP/shape-proc-zombie-only/.ci-out/desc")" = 'up 0123' ] || fail "proc-zombie-only: desc not written"
@@ -175,6 +184,11 @@ proc=$TMP/proc-live
 fakeproc "$proc" 4245 R 1000
 shape proc-live 'build user processes did not exit' "$updesc"
 [ ! -e "$TMP/shape-proc-live/.ci-out/desc" ] || fail "proc-live: desc written while a build-uid process was alive"
+# an exited thread group leader shows Z while another of its threads still runs (a JVM's threads)
+proc=$TMP/proc-thread
+fakeproc "$proc" 4246 Z 1000 4247 S
+shape proc-live-thread 'build user processes did not exit' "$updesc"
+[ ! -e "$TMP/shape-proc-live-thread/.ci-out/desc" ] || fail "proc-live-thread: desc written while a build-uid thread was alive"
 unset proc
 
 echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone"

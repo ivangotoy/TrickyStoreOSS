@@ -113,10 +113,12 @@ if [ "$MODE" = build ]; then
     # SIGKILL is delivered asynchronously: a killed task first finishes the system call it is in (a rename
     # or symlink into OUT could land after the checks below). Wait, at most 30 s, until every process whose
     # real uid is the build user's has exited; a zombie (State Z) has no system call in flight and may never
-    # be reaped in a container without a reaping init. CI_PROC_ROOT (default /proc) exists for the tests.
+    # be reaped in a container without a reaping init. Every thread is checked (task/*/status): a thread
+    # group leader that has exited shows Z while another thread is still running. CI_PROC_ROOT (default
+    # /proc) exists for the tests.
     build_user_alive() {
         local s k v rest uid state
-        for s in "${CI_PROC_ROOT:-/proc}"/[0-9]*/status; do
+        for s in "${CI_PROC_ROOT:-/proc}"/[0-9]*/task/[0-9]*/status; do
             uid="" state=""
             { while read -r k v rest; do
                 case "$k" in Uid:) uid=$v ;; State:) state=$v ;; esac
