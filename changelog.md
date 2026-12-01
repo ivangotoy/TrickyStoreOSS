@@ -40,3 +40,4 @@
 
 - Verified boot hash: the hash chosen at daemon start (TEE hash or random) is kept and used for generated and hacked attestations when `ro.boot.vbmeta.digest` is already set to something other than a 64-hex digest and cannot be replaced; before, the builders read only the property and got no hash (DEROctetString(null) throws).
 - Software key operations: RSA encryption and decryption with a signature padding (PSS or PKCS#1 v1.5 signing) now end with KM_ERROR_UNSUPPORTED_PADDING_MODE at begin, as in the AOSP reference KeyMint, instead of running as raw or PKCS#1 decryption.
+- Keybox: a `Certificate` placed directly under `Key` after the `CertificateChain` now rejects the keybox (the previous snapshot stays loaded) instead of being appended to the chain.
