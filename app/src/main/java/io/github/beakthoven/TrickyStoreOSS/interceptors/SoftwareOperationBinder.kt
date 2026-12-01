@@ -166,6 +166,14 @@ internal fun authorizeOperation(keyParams: KeyGenParameters, op: OpRequest): Int
     )
         return KeymasterDefs.KM_ERROR_CALLER_NONCE_PROHIBITED
     val effective = effectiveOperationParameters(keyParams, op, purpose)
+    // AOSP keymaster RsaCryptingOperationFactory: RSA en/decryption takes NONE, OAEP or PKCS#1 v1.5 encryption
+    // padding, checked before any digest (the software cipher would run any other as raw or PKCS#1)
+    if (
+        keyParams.algorithm == Algorithm.RSA && (purpose == KeyPurpose.ENCRYPT || purpose == KeyPurpose.DECRYPT) &&
+            effective.padding != KeymasterDefs.KM_PAD_NONE && effective.padding != KeymasterDefs.KM_PAD_RSA_OAEP &&
+            effective.padding != KeymasterDefs.KM_PAD_RSA_PKCS1_1_5_ENCRYPT
+    )
+        return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
     if (keyParams.padding.isNotEmpty() && effective.padding !in keyParams.padding)
         return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
     if (keyParams.blockMode.isNotEmpty() && op.blockMode !in keyParams.blockMode)

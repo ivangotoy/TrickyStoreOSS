@@ -29,10 +29,12 @@ class SoftwareOperationCreateTest {
         private const val PURPOSE_DECRYPT = 1
         private const val PURPOSE_SIGN = 2
         private const val PAD_NONE = 1
+        private const val PAD_RSA_PSS = 3
         private const val PAD_RSA_PKCS1_1_5_SIGN = 5
         private const val DIGEST_NONE = 0
         private const val DIGEST_SHA_2_256 = 4
         private const val KM_ERROR_INVALID_INPUT_LENGTH = -21
+        private const val KM_ERROR_UNSUPPORTED_PADDING_MODE = -10
         private const val KEY_BYTES = 256 // 2048-bit test key
         private lateinit var keyPair: KeyPair
 
@@ -85,6 +87,25 @@ class SoftwareOperationCreateTest {
         val signer = op(PURPOSE_SIGN, PAD_RSA_PKCS1_1_5_SIGN, DIGEST_SHA_2_256)
         signer.update(ByteArray(4 * KEY_BYTES))
         assertEquals("signature size", KEY_BYTES, signer.finish(ByteArray(KEY_BYTES), null)!!.size)
+    }
+
+    /**
+     * AOSP keymaster (km_openssl/rsa_operation.cpp, RsaCryptingOperationFactory::CreateRsaOperation): RSA
+     * en/decryption takes PaddingMode NONE, OAEP or PKCS#1 v1.5 encryption; any other padding is
+     * UNSUPPORTED_PADDING_MODE at begin, before any digest check. begin runs authorizeOperation before create().
+     */
+    @Test
+    fun decryptWithASignaturePaddingIsUnsupported() {
+        fun authorize(padding: Int, digest: Int): Int? {
+            val params = KeyGenParameters(keySize = 2048, algorithm = ALGORITHM_RSA, purpose = mutableListOf(PURPOSE_DECRYPT))
+            return authorizeOperation(params, OpRequest(purpose = PURPOSE_DECRYPT, digest = digest, digestSpecified = true, padding = padding))
+        }
+        for (padding in intArrayOf(PAD_RSA_PSS, PAD_RSA_PKCS1_1_5_SIGN)) {
+            for (digest in intArrayOf(DIGEST_NONE, DIGEST_SHA_2_256)) {
+                assertEquals("decrypt with padding $padding digest $digest", KM_ERROR_UNSUPPORTED_PADDING_MODE, authorize(padding, digest))
+            }
+        }
+        assertNull("decrypt with padding NONE", authorize(PAD_NONE, DIGEST_NONE))
     }
 
     @Test
