@@ -116,8 +116,11 @@ object KeyBoxUtils {
                                             certificateChainOpen = true
                                             certificateChainSeen = true
                                         }
-                                        "Certificate" ->
+                                        "Certificate" -> {
+                                            // readElementText consumes the end tag: the END_TAG check never sees it
+                                            if (certificateChainSeen) throw XmlPullParserException("Unexpected certificate element")
                                             readElementText(parser).takeIf { it.isNotBlank() }?.let(certTexts::add)
+                                        }
                                         else -> throw XmlPullParserException("Unexpected keybox entry")
                                     }
                                 }

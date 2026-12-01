@@ -100,4 +100,51 @@ class KeyBoxUtilsTest {
         assertEquals("RSA", algorithm)
         assertTrue("RSA key declared as ecdsa logged no mismatch", warned())
     }
+
+    /** A keybox.xml laid out like the shipped one (declaration, attributes, indentation, two certificates). */
+    private fun keyboxXml(key: String, cert: String, afterChain: String = ""): String {
+        fun indent(pem: String, by: String) = pem.trim().lines().joinToString("\n") { by + it }
+        return """
+            |<?xml version="1.0"?>
+            |<AndroidAttestation>
+            |    <NumberOfKeyboxes>1</NumberOfKeyboxes>
+            |    <Keybox DeviceID="test">
+            |        <Key algorithm="ecdsa">
+            |            <PrivateKey format="pem">
+            |${indent(key, "                ")}
+            |            </PrivateKey>
+            |            <CertificateChain>
+            |                <NumberOfCertificates>2</NumberOfCertificates>
+            |                <Certificate format="pem">
+            |${indent(cert, "                    ")}
+            |                </Certificate>
+            |                <Certificate format="pem">
+            |${indent(cert, "                    ")}
+            |                </Certificate>
+            |            </CertificateChain>$afterChain
+            |        </Key>
+            |    </Keybox>
+            |</AndroidAttestation>
+            """.trimMargin()
+    }
+
+    /**
+     * 6a8ec4c's check against a Certificate directly under Key after the CertificateChain sat in the END_TAG branch,
+     * which never sees that element (readElementText consumes its end tag), so the stray certificate was appended to
+     * the chain. Parsed with the test-only StAX stand-in of XmlPullParserFactory; the valid keybox is the control.
+     */
+    @Test
+    fun certificateAfterTheChainRejectsTheKeybox() {
+        val (key, cert) = keyMaterial("EC")
+        assertTrue("valid keybox not loaded: ${android.util.Log.lines}", KeyBoxUtils.readFromXml(keyboxXml(key, cert)))
+        assertEquals(2, KeyBoxUtils.keyboxes.getValue("EC").certificates.size)
+        android.util.Log.lines.clear()
+        val stray = "\n            <Certificate format=\"pem\">\n${cert.trim()}\n            </Certificate>"
+        assertFalse("keybox with a certificate after the chain loaded", KeyBoxUtils.readFromXml(keyboxXml(key, cert, stray)))
+        assertTrue(
+            "rejected for another reason: ${android.util.Log.lines}",
+            android.util.Log.lines.any { it.contains("previous snapshot retained (XmlPullParserException)") },
+        )
+        KeyBoxUtils.readFromXml(null)
+    }
 }
