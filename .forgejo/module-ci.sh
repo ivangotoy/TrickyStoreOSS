@@ -110,6 +110,23 @@ if [ "$MODE" = build ]; then
     ) || build_rc=$?
     # nothing the build user started outlives the build, whether it failed or not
     setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
+    # SIGKILL is delivered asynchronously: a killed task first finishes the system call it is in (a rename
+    # or symlink into OUT could land after the checks below). Wait, at most 30 s, until every process whose
+    # real uid is the build user's has exited; a zombie (State Z) has no system call in flight and may never
+    # be reaped in a container without a reaping init. CI_PROC_ROOT (default /proc) exists for the tests.
+    build_user_alive() {
+        local s k v rest uid state
+        for s in "${CI_PROC_ROOT:-/proc}"/[0-9]*/status; do
+            uid="" state=""
+            { while read -r k v rest; do
+                case "$k" in Uid:) uid=$v ;; State:) state=$v ;; esac
+            done < "$s"; } 2>/dev/null || continue
+            [ "$uid" = "$BUILD_UID" ] && [ "$state" != Z ] && return 0
+        done
+        return 1
+    }
+    for _ in $(seq 300); do build_user_alive || break; sleep 0.1; done
+    ! build_user_alive || die "build user processes did not exit"
     [ "${build_rc:-0}" = 0 ] || die "build failed"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,

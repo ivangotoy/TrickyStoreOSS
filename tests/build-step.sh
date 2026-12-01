@@ -11,7 +11,7 @@ if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
 fi
 TMP=${TMPDIR:-/tmp}/tsoss-build-step-test.$$
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
-mkdir -p "$TMP/bin"
+mkdir -p "$TMP/bin" "$TMP/proc-none"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -44,7 +44,7 @@ for kind in ok failed; do
   rc=0
   # the caller's environment also holds a signing-secret name, an unrelated name and a name that
   # is not a shell identifier: the build user (merged upstream code) gets none of them
-  (cd "$w" && env PATH="$TMP/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" SIGN_KEY_PASSWORD="$(printf 'fake-%s' "$$")" \
     UNRELATED_NAME=1 'not.an.identifier=1' bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   if [ "$kind" = ok ]; then
@@ -84,7 +84,7 @@ EOF
     fail "$kind: fixture repo"
   : > "$w/setpriv.log"
   rc=0
-  (cd "$w" && env PATH="$TMP/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   grep -q "stub suite rc=$rc_suite" "$w/out.log" || fail "$kind: tests/run.sh did not run ($(tail -n 2 "$w/out.log" | tr '\n' ' '))"
   case "$(cat "$w/.ci-home/suite-tmpdir" 2>/dev/null)" in
@@ -117,7 +117,7 @@ shape() {
     fail "$1: fixture repo"
   : > "$w/setpriv.log"
   rc=0
-  (cd "$w" && env PATH="$TMP/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$1: build user's processes not killed"
   if [ "$2" = ok ]; then
@@ -153,4 +153,28 @@ shape updesc-hardlink '.ci-out/upstream-desc is not a regular file' "$zip; ln '$
 ! grep -q outside-marker "$TMP/shape-updesc-hardlink/.ci-out/desc" 2>/dev/null || fail "updesc-hardlink: linked file read into desc"
 shape zip-hardlink '.ci-out/module.zip is not a regular file' "ln '$V/zip' \"\$OUT/module.zip\""
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it"
+# The kill is asynchronous: .ci-out is used only once no process of the build uid (1000) is left but
+# zombies. A fake proc root (CI_PROC_ROOT) stands in for /proc; the stub setpriv kills nothing.
+# fakeproc <dir> <pid> <state letter> <real uid>
+fakeproc() {
+  mkdir -p "$1/$2"
+  printf 'Name:\tfake\nState:\t%s (fake)\nTgid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$3" "$2" "$4" "$4" "$4" "$4" > "$1/$2/status"
+}
+updesc="$zip; printf 'up 0123\\n' > \"\$OUT/upstream-desc\""
+proc=$TMP/proc-zombie
+fakeproc "$proc" 4242 Z 1000
+fakeproc "$proc" 4243 S 0
+shape proc-zombie-only ok "$updesc"
+[ "$(cat "$TMP/shape-proc-zombie-only/.ci-out/desc")" = 'up 0123' ] || fail "proc-zombie-only: desc not written"
+proc=$TMP/proc-exits
+fakeproc "$proc" 4244 D 1000
+(sleep 1; rm -rf "$proc/4244") &
+shape proc-exits-during-wait ok "$updesc"
+[ ! -e "$proc/4244" ] || fail "proc-exits-during-wait: step went on while the build-uid process was alive"
+proc=$TMP/proc-live
+fakeproc "$proc" 4245 R 1000
+shape proc-live 'build user processes did not exit' "$updesc"
+[ ! -e "$TMP/shape-proc-live/.ci-out/desc" ] || fail "proc-live: desc written while a build-uid process was alive"
+unset proc
+
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone"
