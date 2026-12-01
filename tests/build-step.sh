@@ -94,4 +94,48 @@ EOF
   grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
 done
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle"
+# After the build user's processes are killed, root reads .ci-out/upstream-desc and writes
+# .ci-out/desc. .ci-out and every name in it belonged to the build user: a link or a non-regular
+# file left there must stop the step before root reads or writes through it.
+# shape <case> <ok | text the step must log> <build() body>
+V=$TMP/outside
+mkdir -p "$V"
+shape() {
+  w="$TMP/shape-$1"
+  mkdir -p "$w/.forgejo"
+  cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+  printf 'build() {\n%s\n}\n' "$3" > "$w/.forgejo/module-ci.conf"
+  (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1 ||
+    fail "$1: fixture repo"
+  : > "$w/setpriv.log"
+  rc=0
+  (cd "$w" && env PATH="$TMP/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+    REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$1: build user's processes not killed"
+  if [ "$2" = ok ]; then
+    [ "$rc" -eq 0 ] || fail "$1: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+  else
+    [ "$rc" -ne 0 ] && grep -qF -- "$2" "$w/out.log" || fail "$1: rc=$rc, expected '$2': $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+  fi
+}
+printf 'outside-marker\n' > "$V/marker"
+echo zip > "$V/zip"
+zip='echo zip > "$OUT/module.zip"'
+
+shape updesc-regular ok "$zip; printf 'up/stream@main 0123\\nsecond\\n' > \"\$OUT/upstream-desc\""
+[ "$(cat "$TMP/shape-updesc-regular/.ci-out/desc")" = 'up/stream@main 0123' ] ||
+  fail "updesc-regular: desc is '$(cat "$TMP/shape-updesc-regular/.ci-out/desc")'"
+shape desc-symlink '.ci-out/desc is not a regular file' "$zip; ln -s '$V/victim' \"\$OUT/desc\""
+[ ! -e "$V/victim" ] || fail "desc-symlink: root wrote through the link"
+shape updesc-symlink '.ci-out/upstream-desc is not a regular file' "$zip; ln -s '$V/marker' \"\$OUT/upstream-desc\""
+! grep -q outside-marker "$TMP/shape-updesc-symlink/.ci-out/desc" 2>/dev/null || fail "updesc-symlink: linked file read into desc"
+shape zip-symlink '.ci-out/module.zip is not a regular file' "ln -s '$V/zip' \"\$OUT/module.zip\""
+shape out-symlink '.ci-out is not a directory' "mkdir '$V/out' && echo zip > '$V/out/module.zip' && rm -rf \"\$OUT\" && ln -s '$V/out' \"\$OUT\""
+[ ! -e "$V/out/desc" ] || fail "out-symlink: root wrote desc through the linked .ci-out"
+shape updesc-dir '.ci-out/upstream-desc is not a regular file' "$zip; mkdir \"\$OUT/upstream-desc\""
+# these three failed before the checks as well; only the logged reason tells them apart
+shape desc-dir '.ci-out/desc is not a regular file' "$zip; mkdir \"\$OUT/desc\""
+shape zip-dir '.ci-out/module.zip is not a regular file' "mkdir \"\$OUT/module.zip\""
+shape out-file '.ci-out is not a directory' "rm -rf \"\$OUT\" && echo x > \"\$OUT\""
+
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it"
