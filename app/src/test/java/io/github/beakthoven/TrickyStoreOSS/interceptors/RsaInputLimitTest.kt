@@ -47,8 +47,8 @@ class RsaInputLimitTest {
 
         private fun limit(updateMax: Int, finishMax: Int): Any {
             val (cls, l) = lookup("RsaInputLimit")
-            return l.findConstructor(cls, MethodType.methodType(Void.TYPE, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
-                .invokeWithArguments(updateMax, finishMax, 0)
+            return l.findConstructor(cls, MethodType.methodType(Void.TYPE, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType))
+                .invokeWithArguments(updateMax, finishMax)
         }
 
         private class Engine(val obj: Any, val update: MethodHandle, val finish: MethodHandle)

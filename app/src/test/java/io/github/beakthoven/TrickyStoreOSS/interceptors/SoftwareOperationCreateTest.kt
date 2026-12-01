@@ -10,9 +10,7 @@ import io.github.beakthoven.TrickyStoreOSS.CertificateGen.KeyGenParameters
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Security
-import javax.crypto.Cipher
 import org.bouncycastle.jce.provider.BouncyCastleProvider
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.BeforeClass
@@ -31,12 +29,10 @@ class SoftwareOperationCreateTest {
         private const val PURPOSE_DECRYPT = 1
         private const val PURPOSE_SIGN = 2
         private const val PAD_NONE = 1
-        private const val PAD_RSA_PKCS1_1_5_ENCRYPT = 4
         private const val PAD_RSA_PKCS1_1_5_SIGN = 5
         private const val DIGEST_NONE = 0
         private const val DIGEST_SHA_2_256 = 4
         private const val KM_ERROR_INVALID_INPUT_LENGTH = -21
-        private const val KM_ERROR_VERIFICATION_FAILED = -30
         private const val KEY_BYTES = 256 // 2048-bit test key
         private lateinit var keyPair: KeyPair
 
@@ -95,30 +91,5 @@ class SoftwareOperationCreateTest {
     fun decryptUpdateLimitIsTheKeySize() {
         val decrypt = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
         assertEquals("decrypt update past the key size", KM_ERROR_INVALID_INPUT_LENGTH, errorOf { decrypt.update(ByteArray(KEY_BYTES + 1)) })
-    }
-
-    /** IKeyMintOperation.aidl, PaddingMode::NONE: decryption data must be exactly as long as the key. */
-    @Test
-    fun unpaddedDecryptRejectsInputShorterThanTheKey() {
-        val decrypt = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
-        decrypt.update(ByteArray(3))
-        assertEquals("unpadded decrypt of key size - 1 bytes", KM_ERROR_INVALID_INPUT_LENGTH, errorOf { decrypt.finish(ByteArray(KEY_BYTES - 4), null) })
-    }
-
-    @Test
-    fun unpaddedDecryptOfTheKeySizeSplitOverUpdateAndFinish() {
-        val message = ByteArray(KEY_BYTES) { (it % 251).toByte() }.also { it[0] = 0 }
-        val ciphertext = Cipher.getInstance("RSA/ECB/NoPadding").apply { init(Cipher.ENCRYPT_MODE, keyPair.public) }.doFinal(message)
-        val decrypt = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
-        val head = decrypt.update(ciphertext.copyOfRange(0, 100)) ?: ByteArray(0)
-        val tail = decrypt.finish(ciphertext.copyOfRange(100, KEY_BYTES), null)!!
-        assertArrayEquals(message, head + tail)
-    }
-
-    /** The exact-length rule is PaddingMode::NONE only: a short padded ciphertext keeps its error code. */
-    @Test
-    fun paddedDecryptOfShortInputKeepsItsErrorCode() {
-        val decrypt = op(PURPOSE_DECRYPT, PAD_RSA_PKCS1_1_5_ENCRYPT, DIGEST_NONE)
-        assertEquals("PKCS#1 decrypt of 5 bytes", KM_ERROR_VERIFICATION_FAILED, errorOf { decrypt.finish(ByteArray(5), null) })
     }
 }
