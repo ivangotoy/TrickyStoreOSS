@@ -137,5 +137,12 @@ shape updesc-dir '.ci-out/upstream-desc is not a regular file' "$zip; mkdir \"\$
 shape desc-dir '.ci-out/desc is not a regular file' "$zip; mkdir \"\$OUT/desc\""
 shape zip-dir '.ci-out/module.zip is not a regular file' "mkdir \"\$OUT/module.zip\""
 shape out-file '.ci-out is not a directory' "rm -rf \"\$OUT\" && echo x > \"\$OUT\""
+# a hard link is a second name of a file elsewhere: root would overwrite or publish that file
+printf 'keep\n' > "$V/keep"
+shape desc-hardlink '.ci-out/desc is not a regular file' "$zip; ln '$V/keep' \"\$OUT/desc\""
+[ "$(cat "$V/keep")" = keep ] || fail "desc-hardlink: root wrote through the hard link"
+shape updesc-hardlink '.ci-out/upstream-desc is not a regular file' "$zip; ln '$V/marker' \"\$OUT/upstream-desc\""
+! grep -q outside-marker "$TMP/shape-updesc-hardlink/.ci-out/desc" 2>/dev/null || fail "updesc-hardlink: linked file read into desc"
+shape zip-hardlink '.ci-out/module.zip is not a regular file' "ln '$V/zip' \"\$OUT/module.zip\""
 
 echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it"

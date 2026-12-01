@@ -128,4 +128,10 @@ setup feed-garbage 'not json' - '[]'; release feed-garbage; expect_stopped feed-
 setup list-fail "$(feed 50)" - fail; release list-fail; expect_stopped list-fail 'cannot read the published releases'
 setup list-object "$(feed 50)" - '{"message": "not a list"}'; release list-object; expect_stopped list-object 'cannot read the published releases'
 
-echo 'PASS: release versionCode above the live feed (main tip) and every published release; unreadable values stop the release'
+# a build result with a second name (hard link to a file elsewhere) is not read
+setup desc-hardlink "$(feed 50)" - '[]'
+mv "$TMP/desc-hardlink/work/.ci-out/desc" "$TMP/desc-hardlink/elsewhere"
+ln "$TMP/desc-hardlink/elsewhere" "$TMP/desc-hardlink/work/.ci-out/desc"
+release desc-hardlink; expect_stopped desc-hardlink '.ci-out/desc is not a regular file'
+
+echo 'PASS: release versionCode above the live feed (main tip) and every published release; unreadable values and hard-linked build results stop the release'

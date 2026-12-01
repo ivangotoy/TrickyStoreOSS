@@ -116,10 +116,12 @@ if [ "$MODE" = build ]; then
     [ "${build_rc:-0}" = 0 ] || die "build failed"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,
-    # for each name, nothing or a regular file are used.
+    # for each name, nothing or a regular file with no other name (a hard link is a link too)
+    # are used.
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"
     for f in module.zip upstream-desc desc; do
-        [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || [ -f "$OUT/$f" ]; } || die "$OUT/$f is not a regular file"
+        [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || { [ -f "$OUT/$f" ] && [ "$(stat -c %h "$OUT/$f")" = 1 ]; }; } ||
+            die "$OUT/$f is not a regular file"
     done
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
     [ -f "$OUT/upstream-desc" ] && DESC="$(head -n1 "$OUT/upstream-desc")"
@@ -159,8 +161,9 @@ git cat-file -e "$BASE_SHA^{commit}" && git merge-base --is-ancestor "$BASE_SHA"
 git show "$BASE_SHA:.forgejo/module-ci.conf" > "$REL/module-ci.conf"
 load_conf "$REL/module-ci.conf"
 
-# build results are data owned by the build user: regular files only, checked before use
-regular() { [ -f "$1" ] && [ ! -L "$1" ] || die "$1 is not a regular file"; }
+# build results are data owned by the build user: regular files with no other name (no symbolic
+# or hard link to a file elsewhere), checked before use
+regular() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h "$1")" = 1 ] || die "$1 is not a regular file"; }
 regular "$OUT/src"; regular "$OUT/desc"; regular "$OUT/module.zip"
 { read -r SRC_SHA; read -r UP_SHA; } < "$OUT/src"
 DESC="$(head -c 200 "$OUT/desc" | head -n1 | tr -cd '[:print:]')"
