@@ -122,24 +122,24 @@ private fun effectiveOperationParameters(
         else keyParams.digest.firstOrNull() ?: KeymasterDefs.KM_DIGEST_NONE
     val mgfDigest = if (op.mgfDigestSpecified) op.mgfDigest else KeymasterDefs.KM_DIGEST_SHA1
     val usesDigest = purpose == KeyPurpose.SIGN || (keyParams.algorithm == Algorithm.RSA && padding == KeymasterDefs.KM_PAD_RSA_OAEP)
+    // KeyMint VTS / AOSP OperationFactory: a value the request names but the key or the padding does not allow is
+    // INCOMPATIBLE_*, a missing or unknown one UNSUPPORTED_*
     val digestError =
-        if (
-            usesDigest && (digestNameOrNull(digest) == null || digest == KeymasterDefs.KM_DIGEST_NONE) &&
-                !(keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN &&
-                    padding != KeymasterDefs.KM_PAD_RSA_PSS && digest == KeymasterDefs.KM_DIGEST_NONE)
-        ) KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
+        if (usesDigest && digestNameOrNull(digest) == null) KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
         else if (
-            keyParams.algorithm == Algorithm.RSA && padding == KeymasterDefs.KM_PAD_RSA_PSS &&
-                digest == KeymasterDefs.KM_DIGEST_NONE
-        ) KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
+            (usesDigest && digest == KeymasterDefs.KM_DIGEST_NONE &&
+                !(keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN && padding != KeymasterDefs.KM_PAD_RSA_PSS)) ||
+                (keyParams.algorithm == Algorithm.RSA && padding == KeymasterDefs.KM_PAD_RSA_PSS && digest == KeymasterDefs.KM_DIGEST_NONE)
+        )
+            if (op.digestSpecified) KeymasterDefs.KM_ERROR_INCOMPATIBLE_DIGEST else KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
         else if (usesDigest && keyParams.digest.isNotEmpty() && digest !in keyParams.digest)
-            KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
+            KeymasterDefs.KM_ERROR_INCOMPATIBLE_DIGEST
         else null
     val mgfDigestError =
         if (keyParams.algorithm != Algorithm.RSA || padding != KeymasterDefs.KM_PAD_RSA_OAEP) null
         else if (mgf1ParameterSpecOrNull(mgfDigest) == null) KeymasterDefs.KM_ERROR_UNSUPPORTED_MGF_DIGEST
         else if (keyParams.mgfDigest.isNotEmpty() && mgfDigest !in keyParams.mgfDigest)
-            KeymasterDefs.KM_ERROR_UNSUPPORTED_MGF_DIGEST
+            if (op.mgfDigestSpecified) KeymasterDefs.KM_ERROR_INCOMPATIBLE_MGF_DIGEST else KeymasterDefs.KM_ERROR_UNSUPPORTED_MGF_DIGEST
         else null
     return EffectiveOperationParameters(padding, digest, mgfDigest, digestError, mgfDigestError)
 }
@@ -182,9 +182,9 @@ internal fun authorizeOperation(keyParams: KeyGenParameters, op: OpRequest): Int
     )
         return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
     if (keyParams.padding.isNotEmpty() && effective.padding !in keyParams.padding)
-        return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
+        return KeymasterDefs.KM_ERROR_INCOMPATIBLE_PADDING_MODE
     if (keyParams.blockMode.isNotEmpty() && op.blockMode !in keyParams.blockMode)
-        return KeymasterDefs.KM_ERROR_UNSUPPORTED_BLOCK_MODE
+        return if (op.blockMode == 0) KeymasterDefs.KM_ERROR_UNSUPPORTED_BLOCK_MODE else KeymasterDefs.KM_ERROR_INCOMPATIBLE_BLOCK_MODE
     effective.digestError?.let { return it }
     effective.mgfDigestError?.let { return it }
     return null

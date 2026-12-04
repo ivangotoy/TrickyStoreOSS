@@ -39,6 +39,19 @@ class SoftwareOperationCreateTest {
         private const val DIGEST_SHA_2_256 = 4
         private const val KM_ERROR_INVALID_INPUT_LENGTH = -21
         private const val KM_ERROR_UNSUPPORTED_PADDING_MODE = -10
+        private const val ALGORITHM_AES = 32
+        private const val PURPOSE_ENCRYPT = 0
+        private const val PAD_PKCS7 = 64
+        private const val BLOCK_MODE_ECB = 1
+        private const val BLOCK_MODE_CBC = 2
+        private const val DIGEST_SHA_2_224 = 3
+        private const val DIGEST_SHA_2_512 = 6
+        private const val KM_ERROR_UNSUPPORTED_BLOCK_MODE = -7
+        private const val KM_ERROR_INCOMPATIBLE_BLOCK_MODE = -8
+        private const val KM_ERROR_INCOMPATIBLE_PADDING_MODE = -11
+        private const val KM_ERROR_UNSUPPORTED_DIGEST = -12
+        private const val KM_ERROR_INCOMPATIBLE_DIGEST = -13
+        private const val KM_ERROR_INCOMPATIBLE_MGF_DIGEST = -78
         private const val KEY_BYTES = 256 // 2048-bit test key
         private lateinit var keyPair: KeyPair
 
@@ -157,5 +170,49 @@ class SoftwareOperationCreateTest {
         assertEquals("public key applied to the signature", BigInteger(1, message), BigInteger(1, block))
         val tooLong = op(PURPOSE_SIGN, PAD_NONE, DIGEST_NONE)
         assertEquals("finish past the key size", KM_ERROR_INVALID_INPUT_LENGTH, errorOf { tooLong.finish(ByteArray(KEY_BYTES + 1), null) })
+    }
+
+    /**
+     * KeyMint VTS (hardware/interfaces security/keymint/aidl/vts/functional/KeyMintTest.cpp) and AOSP keymaster
+     * OperationFactory::GetAndValidatePadding/GetAndValidateDigest (android_keymaster/operation.cpp),
+     * BlockCipherOperationFactory::CreateOperation, RsaCryptingOperationFactory::GetAndValidateMgfDigest: a
+     * padding, digest, block mode or MGF digest the begin request names but the key does not authorize is
+     * INCOMPATIBLE_*; a value the request leaves out stays UNSUPPORTED_*.
+     */
+    @Test
+    fun unauthorizedOperationParametersAreIncompatible() {
+        fun rsa(purpose: Int, padding: Int, digest: Int, mgf: Int? = null) =
+            KeyGenParameters(keySize = 2048, algorithm = ALGORITHM_RSA, purpose = mutableListOf(purpose),
+                digest = mutableListOf(digest), padding = mutableListOf(padding),
+                mgfDigest = mgf?.let { mutableListOf(it) } ?: mutableListOf())
+        // SigningOperationsTest.RsaPaddingNoneDoesNotAllowOther
+        assertEquals("unauthorized padding", KM_ERROR_INCOMPATIBLE_PADDING_MODE, authorizeOperation(rsa(PURPOSE_SIGN, PAD_NONE, DIGEST_NONE),
+            OpRequest(purpose = PURPOSE_SIGN, digest = DIGEST_NONE, digestSpecified = true, padding = PAD_RSA_PKCS1_1_5_SIGN)))
+        // operation.cpp GetAndValidateDigest: specified, not authorized
+        assertEquals("unauthorized digest", KM_ERROR_INCOMPATIBLE_DIGEST, authorizeOperation(rsa(PURPOSE_SIGN, PAD_RSA_PSS, DIGEST_SHA_2_256),
+            OpRequest(purpose = PURPOSE_SIGN, digest = DIGEST_SHA_2_512, digestSpecified = true, padding = PAD_RSA_PSS)))
+        // SigningOperationsTest.RsaNoDigest
+        assertEquals("PSS with digest NONE", KM_ERROR_INCOMPATIBLE_DIGEST, authorizeOperation(rsa(PURPOSE_SIGN, PAD_RSA_PSS, DIGEST_NONE),
+            OpRequest(purpose = PURPOSE_SIGN, digest = DIGEST_NONE, digestSpecified = true, padding = PAD_RSA_PSS)))
+        assertEquals("PSS without a digest", KM_ERROR_UNSUPPORTED_DIGEST, authorizeOperation(rsa(PURPOSE_SIGN, PAD_RSA_PSS, DIGEST_NONE),
+            OpRequest(purpose = PURPOSE_SIGN, padding = PAD_RSA_PSS)))
+        // EncryptionOperationsTest.RsaOaepInvalidDigest
+        assertEquals("OAEP with digest NONE", KM_ERROR_INCOMPATIBLE_DIGEST, authorizeOperation(rsa(PURPOSE_DECRYPT, PAD_RSA_OAEP, DIGEST_NONE),
+            OpRequest(purpose = PURPOSE_DECRYPT, digest = DIGEST_NONE, digestSpecified = true, padding = PAD_RSA_OAEP)))
+        // EncryptionOperationsTest.RsaOaepWithMGFIncompatibleDigest
+        assertEquals("unauthorized MGF digest", KM_ERROR_INCOMPATIBLE_MGF_DIGEST,
+            authorizeOperation(rsa(PURPOSE_DECRYPT, PAD_RSA_OAEP, DIGEST_SHA_2_256, DIGEST_SHA_2_256),
+                OpRequest(purpose = PURPOSE_DECRYPT, digest = DIGEST_SHA_2_256, digestSpecified = true, padding = PAD_RSA_OAEP,
+                    mgfDigest = DIGEST_SHA_2_224, mgfDigestSpecified = true)))
+        // EncryptionOperationsTest.AesWrongMode / AesWrongPadding
+        val aes = KeyGenParameters(keySize = 128, algorithm = ALGORITHM_AES, purpose = mutableListOf(PURPOSE_ENCRYPT),
+            blockMode = mutableListOf(BLOCK_MODE_CBC), padding = mutableListOf(PAD_NONE))
+        assertEquals("unauthorized block mode", KM_ERROR_INCOMPATIBLE_BLOCK_MODE,
+            authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, blockMode = BLOCK_MODE_ECB, padding = PAD_NONE)))
+        assertEquals("unauthorized AES padding", KM_ERROR_INCOMPATIBLE_PADDING_MODE,
+            authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, blockMode = BLOCK_MODE_CBC, padding = PAD_PKCS7)))
+        assertEquals("no block mode", KM_ERROR_UNSUPPORTED_BLOCK_MODE,
+            authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, padding = PAD_NONE)))
+        assertNull("authorized AES", authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, blockMode = BLOCK_MODE_CBC, padding = PAD_NONE)))
     }
 }
