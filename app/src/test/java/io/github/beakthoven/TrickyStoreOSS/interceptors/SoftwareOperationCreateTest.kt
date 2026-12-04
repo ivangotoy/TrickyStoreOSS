@@ -7,9 +7,11 @@ package io.github.beakthoven.TrickyStoreOSS.interceptors
 import android.os.ServiceSpecificException
 import android.system.keystore2.KeyEntryResponse
 import io.github.beakthoven.TrickyStoreOSS.CertificateGen.KeyGenParameters
+import java.math.BigInteger
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Security
+import javax.crypto.Cipher
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -136,5 +138,24 @@ class SoftwareOperationCreateTest {
             assertNull("sign with padding $padding", authorize(padding, DIGEST_SHA_2_256))
         }
         assertNull("sign with padding NONE", authorize(PAD_NONE, DIGEST_NONE))
+    }
+
+    /**
+     * AOSP keymaster (km_openssl/rsa_operation.cpp, RsaSignOperation::SignUndigested): PaddingMode NONE with
+     * Digest NONE zero-pads the input on the left to the key size and applies the private key with
+     * RSA_NO_PADDING, so the public key turns the signature back into that block.
+     */
+    @Test
+    fun undigestedUnpaddedSignIsRawRsa() {
+        val message = ByteArray(32) { (it + 1).toByte() }
+        val signature = op(PURPOSE_SIGN, PAD_NONE, DIGEST_NONE).finish(message, null)!!
+        assertEquals("signature size", KEY_BYTES, signature.size)
+        val block = Cipher.getInstance("RSA/ECB/NoPadding", BouncyCastleProvider.PROVIDER_NAME)
+            .apply { init(Cipher.DECRYPT_MODE, keyPair.public) }
+            .doFinal(signature)
+        // the block as a number is the message as a number (leading zero bytes carry no value)
+        assertEquals("public key applied to the signature", BigInteger(1, message), BigInteger(1, block))
+        val tooLong = op(PURPOSE_SIGN, PAD_NONE, DIGEST_NONE)
+        assertEquals("finish past the key size", KM_ERROR_INVALID_INPUT_LENGTH, errorOf { tooLong.finish(ByteArray(KEY_BYTES + 1), null) })
     }
 }

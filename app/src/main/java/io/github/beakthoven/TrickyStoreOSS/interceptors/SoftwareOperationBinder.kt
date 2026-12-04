@@ -246,6 +246,27 @@ private class SignatureEngine(
     }
 }
 
+// undigested unpadded RSA signing (AOSP RsaSignOperation::SignUndigested): the input, zero-padded on the left to
+// the key size, under the private key with no padding (a JCA NONEwithRSA signature would add PKCS#1 v1.5 padding)
+private class RawRsaSignEngine(private val cipher: Cipher, private val keyBytes: Int) : OpEngine {
+    private val limit = RsaInputLimit(keyBytes, keyBytes)
+    private val input = java.io.ByteArrayOutputStream()
+
+    override fun update(data: ByteArray?): ByteArray? {
+        limit.onUpdate(data)
+        if (data != null) input.write(data)
+        return null
+    }
+
+    override fun finish(data: ByteArray?, signature: ByteArray?): ByteArray? {
+        limit.onFinish(data)
+        if (data != null) input.write(data)
+        val message = input.toByteArray()
+        val out = cipher.doFinal(ByteArray(keyBytes).also { message.copyInto(it, keyBytes - message.size) })
+        return if (out.size >= keyBytes) out else ByteArray(keyBytes).also { out.copyInto(it, keyBytes - out.size) }
+    }
+}
+
 private class MacEngine(private val mac: Mac, private val verify: Boolean) : OpEngine {
     override fun update(data: ByteArray?): ByteArray? {
         if (data != null) mac.update(data)
@@ -443,7 +464,17 @@ private constructor(
                     Algorithm.RSA ->
                         when (purpose) {
                             KeyPurpose.SIGN ->
-                                SignatureEngine(
+                                if (
+                                    p.algorithm == Algorithm.RSA && rsaKeyBytes != null &&
+                                        digest == KeymasterDefs.KM_DIGEST_NONE && padding == KeymasterDefs.KM_PAD_NONE
+                                )
+                                    RawRsaSignEngine(
+                                        Cipher.getInstance("RSA/ECB/NoPadding").apply {
+                                            init(Cipher.ENCRYPT_MODE, info.keyPair!!.private)
+                                        },
+                                        rsaKeyBytes,
+                                    )
+                                else SignatureEngine(
                                     Signature.getInstance(signatureAlgorithm(p.algorithm, digest, padding)).apply {
                                         initSign(info.keyPair!!.private)
                                     },
