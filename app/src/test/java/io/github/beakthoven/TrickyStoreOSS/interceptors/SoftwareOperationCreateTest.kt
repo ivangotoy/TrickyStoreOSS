@@ -39,6 +39,7 @@ class SoftwareOperationCreateTest {
         private const val DIGEST_SHA_2_256 = 4
         private const val KM_ERROR_INVALID_INPUT_LENGTH = -21
         private const val KM_ERROR_UNSUPPORTED_PADDING_MODE = -10
+        private const val ALGORITHM_EC = 3
         private const val ALGORITHM_AES = 32
         private const val PURPOSE_ENCRYPT = 0
         private const val PAD_PKCS7 = 64
@@ -146,6 +147,26 @@ class SoftwareOperationCreateTest {
         val split = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
         split.update(tooLarge.copyOf(100))
         assertEquals("raw decrypt over update and finish", KM_ERROR_INVALID_ARGUMENT, errorOf { split.finish(tooLarge.copyOf(KEY_BYTES - 100), null) })
+    }
+
+    /**
+     * KeyMint VTS SigningOperationsTest.EcdsaNoDigestHugeData: ECDSA signing with Digest NONE succeeds; AOSP
+     * EcdsaOperation::StoreData signs the first key-size bytes of the input and drops the rest.
+     */
+    @Test
+    fun undigestedEcdsaSignIsServed() {
+        val ecKeys = KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val params = KeyGenParameters(keySize = 256, algorithm = ALGORITHM_EC, purpose = mutableListOf(PURPOSE_SIGN), digest = mutableListOf(DIGEST_NONE))
+        val request = OpRequest(purpose = PURPOSE_SIGN, digest = DIGEST_NONE, digestSpecified = true)
+        assertNull("authorize", authorizeOperation(params, request))
+        val message = ByteArray(1024) { 'a'.code.toByte() }
+        val signer = SoftwareOperationBinder.create(SecurityLevelInterceptor.Info(ecKeys, null, KeyEntryResponse(), params), request, null)
+        signer.update(message.copyOf(10))
+        val signature = signer.finish(message.copyOfRange(10, message.size), null)!!
+        val verifier = java.security.Signature.getInstance("NONEwithECDSA", BouncyCastleProvider.PROVIDER_NAME)
+        verifier.initVerify(ecKeys.public)
+        verifier.update(message, 0, 32)
+        assertEquals("signature over the first 32 bytes verifies", true, verifier.verify(signature))
     }
 
     @Test

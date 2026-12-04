@@ -128,7 +128,9 @@ private fun effectiveOperationParameters(
         if (usesDigest && digestNameOrNull(digest) == null) KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
         else if (
             (usesDigest && digest == KeymasterDefs.KM_DIGEST_NONE &&
-                !(keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN && padding != KeymasterDefs.KM_PAD_RSA_PSS)) ||
+                !(keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN && padding != KeymasterDefs.KM_PAD_RSA_PSS) &&
+                // ECDSA signs undigested input (AOSP EcdsaSignOperation, digest NONE)
+                !(keyParams.algorithm == Algorithm.EC && purpose == KeyPurpose.SIGN)) ||
                 (keyParams.algorithm == Algorithm.RSA && padding == KeymasterDefs.KM_PAD_RSA_PSS && digest == KeymasterDefs.KM_DIGEST_NONE)
         )
             if (op.digestSpecified) KeymasterDefs.KM_ERROR_INCOMPATIBLE_DIGEST else KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
@@ -232,15 +234,28 @@ private class SignatureEngine(
     private val verify: Boolean,
     private val limit: RsaInputLimit? = null,
 ) : OpEngine {
+    // undigested ECDSA (AOSP EcdsaOperation::StoreData): only the first keepBytes bytes are signed, the rest is
+    // accepted and dropped (providers differ on longer raw input)
+    var keepBytes: Int? = null
+    private var kept = 0L
+
+    private fun feed(data: ByteArray?) {
+        if (data == null) return
+        val keep = keepBytes
+        val n = if (keep == null) data.size else minOf(data.size.toLong(), keep - kept).toInt()
+        if (n > 0) signature.update(data, 0, n)
+        kept += n
+    }
+
     override fun update(data: ByteArray?): ByteArray? {
         limit?.onUpdate(data)
-        if (data != null) signature.update(data)
+        feed(data)
         return null
     }
 
     override fun finish(data: ByteArray?, signature: ByteArray?): ByteArray? {
         limit?.onFinish(data)
-        if (data != null) this.signature.update(data)
+        feed(data)
         return if (verify) {
             if (signature == null || !this.signature.verify(signature))
                 throw ServiceSpecificException(
@@ -502,7 +517,11 @@ private constructor(
                                     rsaKeyBytes?.takeIf { digest == KeymasterDefs.KM_DIGEST_NONE }?.let {
                                         RsaInputLimit(it, if (padding == KeymasterDefs.KM_PAD_RSA_PKCS1_1_5_SIGN) it - 11 else it)
                                     },
-                                )
+                                ).apply {
+                                    keepBytes = (info.keyPair?.public as? java.security.interfaces.ECPublicKey)
+                                        ?.takeIf { digest == KeymasterDefs.KM_DIGEST_NONE }
+                                        ?.let { (it.params.curve.field.fieldSize + 7) / 8 }
+                                }
                             KeyPurpose.VERIFY ->
                                 SignatureEngine(
                                     Signature.getInstance(signatureAlgorithm(p.algorithm, digest, padding)).apply {
