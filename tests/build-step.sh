@@ -20,7 +20,12 @@ fail() {
 
 cat > "$TMP/bin/setpriv" <<'EOF'
 #!/bin/sh
-case " $* " in *" kill "*) echo "kill-requested $*" >> "$SETPRIV_LOG"; exit 0 ;; esac
+case " $* " in *" kill "*)
+  echo "kill-requested $*" >> "$SETPRIV_LOG"
+  # AFTER_KILL: a command run in the background once the kill is requested (a process that exits later)
+  [ -z "${AFTER_KILL:-}" ] || sh -c "$AFTER_KILL" > /dev/null 2>&1 &
+  exit 0 ;;
+esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 exec "$@"
 EOF
@@ -177,8 +182,11 @@ shape proc-zombie-only ok "$updesc"
 [ "$(cat "$TMP/shape-proc-zombie-only/.ci-out/desc")" = 'up 0123' ] || fail "proc-zombie-only: desc not written"
 proc=$TMP/proc-exits
 fakeproc "$proc" 4244 D 1000
-(sleep 1; rm -rf "$proc/4244") &
+# the process exits 1 s after the kill, however long the build before it took
+AFTER_KILL="sleep 1; rm -rf '$proc/4244'"
+export AFTER_KILL
 shape proc-exits-during-wait ok "$updesc"
+unset AFTER_KILL
 [ ! -e "$proc/4244" ] || fail "proc-exits-during-wait: step went on while the build-uid process was alive"
 proc=$TMP/proc-live
 fakeproc "$proc" 4245 R 1000
