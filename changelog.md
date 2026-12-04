@@ -44,5 +44,9 @@
 
 ### Fork fixes after v3.1.0-290-f2480b7-release-ci8
 
+- Software key operations: a padding, digest, block mode or MGF digest that begin() names but the key does not authorize now ends with the INCOMPATIBLE_* code the KeyMint VTS expects (INCOMPATIBLE_PADDING_MODE, INCOMPATIBLE_DIGEST, INCOMPATIBLE_BLOCK_MODE, INCOMPATIBLE_MGF_DIGEST) instead of UNSUPPORTED_*; values the request leaves out keep UNSUPPORTED_*.
+- Software key operations: ECDSA signing with Digest NONE is now served (the first key-size bytes of the input are signed, as in the AOSP reference KeyMint) instead of being refused with a digest error.
+- Software key operations: raw RSA signing and unpadded RSA decryption of an input whose value is not below the modulus now end with KM_ERROR_INVALID_ARGUMENT, as in the AOSP reference KeyMint, instead of KM_ERROR_VERIFICATION_FAILED.
+- Generated certificates: a multi-part subject requested with Tag::CERTIFICATE_SUBJECT is kept in its requested RDN order; before, it came out reversed.
 - Software key operations: RSA signing with an encryption padding (OAEP or PKCS#1 v1.5 encryption) now ends with KM_ERROR_UNSUPPORTED_PADDING_MODE at begin, as in the AOSP reference KeyMint, instead of producing a PKCS#1 v1.5 signature.
 - Software key operations: RSA signing with PaddingMode NONE and Digest NONE now returns the raw RSA result of the input zero-padded to the key size, as the AOSP reference KeyMint does, instead of a PKCS#1 v1.5 padded signature.
