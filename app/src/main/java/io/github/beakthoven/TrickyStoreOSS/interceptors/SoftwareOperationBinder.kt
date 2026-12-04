@@ -174,6 +174,13 @@ internal fun authorizeOperation(keyParams: KeyGenParameters, op: OpRequest): Int
             effective.padding != KeymasterDefs.KM_PAD_RSA_PKCS1_1_5_ENCRYPT
     )
         return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
+    // RsaDigestingOperationFactory: RSA signing takes NONE, PKCS#1 v1.5 signature or PSS padding (the software
+    // signature would run an encryption padding as PKCS#1 v1.5 signing)
+    if (
+        keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN && effective.padding != KeymasterDefs.KM_PAD_NONE &&
+            effective.padding != KeymasterDefs.KM_PAD_RSA_PKCS1_1_5_SIGN && effective.padding != KeymasterDefs.KM_PAD_RSA_PSS
+    )
+        return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
     if (keyParams.padding.isNotEmpty() && effective.padding !in keyParams.padding)
         return KeymasterDefs.KM_ERROR_UNSUPPORTED_PADDING_MODE
     if (keyParams.blockMode.isNotEmpty() && op.blockMode !in keyParams.blockMode)

@@ -29,7 +29,9 @@ class SoftwareOperationCreateTest {
         private const val PURPOSE_DECRYPT = 1
         private const val PURPOSE_SIGN = 2
         private const val PAD_NONE = 1
+        private const val PAD_RSA_OAEP = 2
         private const val PAD_RSA_PSS = 3
+        private const val PAD_RSA_PKCS1_1_5_ENCRYPT = 4
         private const val PAD_RSA_PKCS1_1_5_SIGN = 5
         private const val DIGEST_NONE = 0
         private const val DIGEST_SHA_2_256 = 4
@@ -112,5 +114,27 @@ class SoftwareOperationCreateTest {
     fun decryptUpdateLimitIsTheKeySize() {
         val decrypt = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
         assertEquals("decrypt update past the key size", KM_ERROR_INVALID_INPUT_LENGTH, errorOf { decrypt.update(ByteArray(KEY_BYTES + 1)) })
+    }
+
+    /**
+     * AOSP keymaster (km_openssl/rsa_operation.cpp, RsaDigestingOperationFactory::SupportedPaddingModes):
+     * RSA signing takes PaddingMode NONE, PKCS#1 v1.5 signature or PSS; OperationFactory::GetAndValidatePadding
+     * answers any other padding with UNSUPPORTED_PADDING_MODE before the digest is looked at.
+     */
+    @Test
+    fun signWithAnEncryptionPaddingIsUnsupported() {
+        fun authorize(padding: Int, digest: Int): Int? {
+            val params = KeyGenParameters(keySize = 2048, algorithm = ALGORITHM_RSA, purpose = mutableListOf(PURPOSE_SIGN))
+            return authorizeOperation(params, OpRequest(purpose = PURPOSE_SIGN, digest = digest, digestSpecified = true, padding = padding))
+        }
+        for (padding in intArrayOf(PAD_RSA_OAEP, PAD_RSA_PKCS1_1_5_ENCRYPT)) {
+            for (digest in intArrayOf(DIGEST_NONE, DIGEST_SHA_2_256)) {
+                assertEquals("sign with padding $padding digest $digest", KM_ERROR_UNSUPPORTED_PADDING_MODE, authorize(padding, digest))
+            }
+        }
+        for (padding in intArrayOf(PAD_RSA_PKCS1_1_5_SIGN, PAD_RSA_PSS)) {
+            assertNull("sign with padding $padding", authorize(padding, DIGEST_SHA_2_256))
+        }
+        assertNull("sign with padding NONE", authorize(PAD_NONE, DIGEST_NONE))
     }
 }
