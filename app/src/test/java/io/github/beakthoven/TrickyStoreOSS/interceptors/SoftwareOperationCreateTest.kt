@@ -52,6 +52,7 @@ class SoftwareOperationCreateTest {
         private const val KM_ERROR_UNSUPPORTED_DIGEST = -12
         private const val KM_ERROR_INCOMPATIBLE_DIGEST = -13
         private const val KM_ERROR_INCOMPATIBLE_MGF_DIGEST = -78
+        private const val KM_ERROR_INVALID_ARGUMENT = -38
         private const val KEY_BYTES = 256 // 2048-bit test key
         private lateinit var keyPair: KeyPair
 
@@ -130,6 +131,21 @@ class SoftwareOperationCreateTest {
         assertEquals("no block mode", KM_ERROR_UNSUPPORTED_BLOCK_MODE,
             authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, padding = PAD_NONE)))
         assertNull("authorized AES", authorizeOperation(aes, OpRequest(purpose = PURPOSE_ENCRYPT, blockMode = BLOCK_MODE_CBC, padding = PAD_NONE)))
+    }
+
+    /**
+     * BoringSSL rsa_impl.cc.inc (private transform: BN_ucmp(f, n) >= 0 -> RSA_R_DATA_TOO_LARGE_FOR_MODULUS) and AOSP
+     * keymaster openssl_err.cpp TranslateRsaError (-> INVALID_ARGUMENT): unpadded RSA input of the key size whose value
+     * is not below the modulus.
+     */
+    @Test
+    fun unpaddedInputNotBelowTheModulusIsInvalidArgument() {
+        val tooLarge = ByteArray(KEY_BYTES) { 0xff.toByte() }
+        assertEquals("raw sign", KM_ERROR_INVALID_ARGUMENT, errorOf { op(PURPOSE_SIGN, PAD_NONE, DIGEST_NONE).finish(tooLarge, null) })
+        assertEquals("raw decrypt", KM_ERROR_INVALID_ARGUMENT, errorOf { op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE).finish(tooLarge, null) })
+        val split = op(PURPOSE_DECRYPT, PAD_NONE, DIGEST_NONE)
+        split.update(tooLarge.copyOf(100))
+        assertEquals("raw decrypt over update and finish", KM_ERROR_INVALID_ARGUMENT, errorOf { split.finish(tooLarge.copyOf(KEY_BYTES - 100), null) })
     }
 
     @Test

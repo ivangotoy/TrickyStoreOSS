@@ -219,6 +219,14 @@ private class RsaInputLimit(private val updateMax: Int, private val finishMax: I
     }
 }
 
+// BoringSSL RSA private transform: an unpadded input whose value is not below the modulus fails with
+// RSA_R_DATA_TOO_LARGE_FOR_MODULUS, which the AOSP reference KeyMint (openssl_err.cpp TranslateRsaError) answers with
+// INVALID_ARGUMENT; JCA providers throw various exceptions that finish() would report as VERIFICATION_FAILED
+private fun requireBelowModulus(input: ByteArray, modulus: java.math.BigInteger?) {
+    if (modulus != null && java.math.BigInteger(1, input) >= modulus)
+        throw ServiceSpecificException(KeymasterDefs.KM_ERROR_INVALID_ARGUMENT, "Input is not below the RSA modulus")
+}
+
 private class SignatureEngine(
     private val signature: Signature,
     private val verify: Boolean,
@@ -249,6 +257,7 @@ private class SignatureEngine(
 // undigested unpadded RSA signing (AOSP RsaSignOperation::SignUndigested): the input, zero-padded on the left to
 // the key size, under the private key with no padding (a JCA NONEwithRSA signature would add PKCS#1 v1.5 padding)
 private class RawRsaSignEngine(private val cipher: Cipher, private val keyBytes: Int) : OpEngine {
+    var modulus: java.math.BigInteger? = null
     private val limit = RsaInputLimit(keyBytes, keyBytes)
     private val input = java.io.ByteArrayOutputStream()
 
@@ -262,6 +271,7 @@ private class RawRsaSignEngine(private val cipher: Cipher, private val keyBytes:
         limit.onFinish(data)
         if (data != null) input.write(data)
         val message = input.toByteArray()
+        requireBelowModulus(message, modulus)
         val out = cipher.doFinal(ByteArray(keyBytes).also { message.copyInto(it, keyBytes - message.size) })
         return if (out.size >= keyBytes) out else ByteArray(keyBytes).also { out.copyInto(it, keyBytes - out.size) }
     }
@@ -297,8 +307,13 @@ private class CipherEngine(private val cipher: Cipher, private val limit: RsaInp
             )
         }
 
+    // unpadded RSA decryption: the input is kept to compare it with the modulus at finish
+    var modulus: java.math.BigInteger? = null
+    private val unpaddedInput = java.io.ByteArrayOutputStream()
+
     override fun update(data: ByteArray?): ByteArray? {
         limit?.onUpdate(data)
+        if (modulus != null && data != null) unpaddedInput.write(data)
         return data?.let { cipher.update(it) }
     }
 
@@ -308,6 +323,10 @@ private class CipherEngine(private val cipher: Cipher, private val limit: RsaInp
 
     override fun finish(data: ByteArray?, signature: ByteArray?): ByteArray? {
         limit?.onFinish(data)
+        if (modulus != null) {
+            if (data != null) unpaddedInput.write(data)
+            requireBelowModulus(unpaddedInput.toByteArray(), modulus)
+        }
         return if (data != null) cipher.doFinal(data) else cipher.doFinal()
     }
 }
@@ -473,7 +492,7 @@ private constructor(
                                             init(Cipher.ENCRYPT_MODE, info.keyPair!!.private)
                                         },
                                         rsaKeyBytes,
-                                    )
+                                    ).apply { modulus = (info.keyPair!!.public as java.security.interfaces.RSAPublicKey).modulus }
                                 else SignatureEngine(
                                     Signature.getInstance(signatureAlgorithm(p.algorithm, digest, padding)).apply {
                                         initSign(info.keyPair!!.private)
@@ -500,7 +519,10 @@ private constructor(
                                 CipherEngine(
                                     buildCipher(p, op, digest, effective.mgfDigest, padding, blockMode, info, purpose),
                                     rsaKeyBytes?.let { RsaInputLimit(it, it) },
-                                )
+                                ).apply {
+                                    if (purpose == KeyPurpose.DECRYPT && padding == KeymasterDefs.KM_PAD_NONE)
+                                        modulus = (info.keyPair?.public as? java.security.interfaces.RSAPublicKey)?.modulus
+                                }
                             else ->
                                 throw ServiceSpecificException(
                                     KeymasterDefs.KM_ERROR_UNSUPPORTED_PURPOSE,
