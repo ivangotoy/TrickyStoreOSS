@@ -33,7 +33,6 @@ import java.security.spec.RSAKeyGenParameterSpec
 import java.util.Date
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
-import javax.security.auth.x500.X500Principal
 import org.bouncycastle.asn1.ASN1Boolean
 import org.bouncycastle.asn1.ASN1Encodable
 import org.bouncycastle.asn1.ASN1Enumerated
@@ -112,7 +111,7 @@ object CertificateGen {
                             Tag.CERTIFICATE_SERIAL -> certificateSerial = BigInteger(v.blob)
                             Tag.CERTIFICATE_NOT_BEFORE -> certificateNotBefore = Date(v.dateTime)
                             Tag.CERTIFICATE_NOT_AFTER -> certificateNotAfter = Date(v.dateTime)
-                            Tag.CERTIFICATE_SUBJECT -> certificateSubject = X500Name(X500Principal(v.blob).name)
+                            Tag.CERTIFICATE_SUBJECT -> certificateSubject = X500Name.getInstance(v.blob)
                             Tag.RSA_PUBLIC_EXPONENT -> rsaPublicExponent = BigInteger.valueOf(v.longInteger)
                             Tag.EC_CURVE -> {
                                 ecCurve = v.ecCurve
