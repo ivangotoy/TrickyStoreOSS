@@ -159,6 +159,8 @@ class SoftwareOperationCreateTest {
         val params = KeyGenParameters(keySize = 256, algorithm = ALGORITHM_EC, purpose = mutableListOf(PURPOSE_SIGN), digest = mutableListOf(DIGEST_NONE))
         val request = OpRequest(purpose = PURPOSE_SIGN, digest = DIGEST_NONE, digestSpecified = true)
         assertNull("authorize", authorizeOperation(params, request))
+        // EcdsaOperationFactory::CreateOperation: GetAndValidateDigest with require_explicit_digest
+        assertEquals("no digest tag", KM_ERROR_UNSUPPORTED_DIGEST, authorizeOperation(params, OpRequest(purpose = PURPOSE_SIGN)))
         val message = ByteArray(1024) { 'a'.code.toByte() }
         val signer = SoftwareOperationBinder.create(SecurityLevelInterceptor.Info(ecKeys, null, KeyEntryResponse(), params), request, null)
         signer.update(message.copyOf(10))

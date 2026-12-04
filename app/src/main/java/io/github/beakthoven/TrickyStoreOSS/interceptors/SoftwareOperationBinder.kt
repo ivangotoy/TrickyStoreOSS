@@ -129,8 +129,9 @@ private fun effectiveOperationParameters(
         else if (
             (usesDigest && digest == KeymasterDefs.KM_DIGEST_NONE &&
                 !(keyParams.algorithm == Algorithm.RSA && purpose == KeyPurpose.SIGN && padding != KeymasterDefs.KM_PAD_RSA_PSS) &&
-                // ECDSA signs undigested input (AOSP EcdsaSignOperation, digest NONE)
-                !(keyParams.algorithm == Algorithm.EC && purpose == KeyPurpose.SIGN)) ||
+                // ECDSA signs undigested input when the request names Digest NONE (AOSP EcdsaOperationFactory requires
+                // an explicit digest)
+                !(keyParams.algorithm == Algorithm.EC && purpose == KeyPurpose.SIGN && op.digestSpecified)) ||
                 (keyParams.algorithm == Algorithm.RSA && padding == KeymasterDefs.KM_PAD_RSA_PSS && digest == KeymasterDefs.KM_DIGEST_NONE)
         )
             if (op.digestSpecified) KeymasterDefs.KM_ERROR_INCOMPATIBLE_DIGEST else KeymasterDefs.KM_ERROR_UNSUPPORTED_DIGEST
