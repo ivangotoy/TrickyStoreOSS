@@ -383,9 +383,9 @@ object CertificateGen {
                         "Unsupported attestation signing key algorithm: ${signingKeyPair.private.algorithm}"
                     )
             }
-        val digestName = CertificateUtils.digestName(params.digest.firstOrNull { it != 0 } ?: 0, false)
+        // AOSP keymaster certificate_utils.cpp sign_cert: certificates are signed with SHA-256 whatever the key's digests
         val signer =
-            JcaContentSignerBuilder("${digestName}with$signerAlgorithm")
+            JcaContentSignerBuilder("SHA256with$signerAlgorithm")
                 .setProvider(BouncyCastleProvider.PROVIDER_NAME)
                 .build(signingKeyPair.private)
         return JcaX509CertificateConverter()

@@ -44,6 +44,7 @@
 
 ### Fork fixes after v3.1.0-290-f2480b7-release-ci8
 
+- Generated certificates: the forged attestation certificate is signed with SHA-256, as the AOSP reference KeyMint signs every certificate, instead of with the first digest the key authorizes (SHA-1, SHA-384 or SHA-512 keys got a matching signature algorithm).
 - Software key operations: a padding, digest, block mode or MGF digest that begin() names but the key does not authorize now ends with the INCOMPATIBLE_* code the KeyMint VTS expects (INCOMPATIBLE_PADDING_MODE, INCOMPATIBLE_DIGEST, INCOMPATIBLE_BLOCK_MODE, INCOMPATIBLE_MGF_DIGEST) instead of UNSUPPORTED_*; values the request leaves out keep UNSUPPORTED_*.
 - Software key operations: ECDSA signing with Digest NONE is now served (the first key-size bytes of the input are signed, as in the AOSP reference KeyMint) instead of being refused with a digest error.
 - Software key operations: raw RSA signing and unpadded RSA decryption of an input whose value is not below the modulus now end with KM_ERROR_INVALID_ARGUMENT, as in the AOSP reference KeyMint, instead of KM_ERROR_VERIFICATION_FAILED.
