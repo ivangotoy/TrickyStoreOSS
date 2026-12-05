@@ -51,3 +51,7 @@
 - Generated certificates: a multi-part subject requested with Tag::CERTIFICATE_SUBJECT is kept in its requested RDN order; before, it came out reversed.
 - Software key operations: RSA signing with an encryption padding (OAEP or PKCS#1 v1.5 encryption) now ends with KM_ERROR_UNSUPPORTED_PADDING_MODE at begin, as in the AOSP reference KeyMint, instead of producing a PKCS#1 v1.5 signature.
 - Software key operations: RSA signing with PaddingMode NONE and Digest NONE now returns the raw RSA result of the input zero-padded to the key size, as the AOSP reference KeyMint does, instead of a PKCS#1 v1.5 padded signature.
+
+### Fork fixes after v3.1.0-303-91a5a41-release-ci9
+
+- Key deletion: deleting by alias a key the module generated in software now also deletes a real keystore2 key stored under the same alias, instead of leaving it to come back on the next read; when keystore2 holds no key under that alias the delete still succeeds.
