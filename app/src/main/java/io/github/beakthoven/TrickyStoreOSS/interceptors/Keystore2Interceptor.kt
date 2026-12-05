@@ -21,6 +21,7 @@ import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.createT
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.errorReply
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.getTransactCode
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.hasException
+import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.serviceSpecificErrorCode
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.successReply
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.typedReply
 import io.github.beakthoven.TrickyStoreOSS.logging.Logger
@@ -59,6 +60,21 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
     }
 
     private const val MIN_KEY_DESCRIPTOR_BYTES = 28
+
+    // software-key deletes forwarded to keystore2, matched in the post-hook (bounded: a lost post-hook expires)
+    private val pendingDeletes = DeleteForwarding.PendingDeletes<SecurityLevelInterceptor.Key>(256, 60_000_000_000L)
+
+    private fun forwardedDeleteOf(callingUid: Int, data: Parcel): SecurityLevelInterceptor.Key? {
+        data.setDataPosition(0)
+        data.enforceInterface(IKeystoreService.DESCRIPTOR)
+        val keyDescriptor = data.readTypedObject(KeyDescriptor.CREATOR) ?: return null
+        if (keyDescriptor.domain != Domain.APP && keyDescriptor.domain != Domain.SELINUX) return null
+        return SecurityLevelInterceptor.resolveAuthorizedKey(
+            callingUid,
+            keyDescriptor,
+            SecurityLevelInterceptor.Companion.AccessAction.DELETE,
+        )?.key
+    }
     override val serviceName = "android.system.keystore2.IKeystoreService/default"
     override val processName = "keystore2"
     override val injectionCommand = "exec ./inject `pidof keystore2` libTrickyStoreOSS.so entry"
@@ -123,11 +139,23 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                     }
                     val key = resolved?.key
                     if (resolved?.allowed == true && key != null && SecurityLevelInterceptor.keys.containsKey(key)) {
-                        if (!SecurityLevelInterceptor.cleanupKey(key.uid, key.alias)) {
-                            return@runCatching errorReply(ResponseCode.SYSTEM_ERROR, "Unable to durably delete key")
+                        // a real key may sit under the same alias: alias-addressed deletes also go to keystore2
+                        val decision = DeleteForwarding.preDecision(
+                            SecurityLevelInterceptor.cleanupKey(key.uid, key.alias),
+                            keyDescriptor.domain == Domain.APP || keyDescriptor.domain == Domain.SELINUX,
+                        ) { pendingDeletes.mark(key) }
+                        return@runCatching when (decision) {
+                            DeleteForwarding.PreDecision.ERROR ->
+                                errorReply(ResponseCode.SYSTEM_ERROR, "Unable to durably delete key")
+                            DeleteForwarding.PreDecision.SHORT_CIRCUIT -> {
+                                Logger.d("deleteKey pre-hook: cleaned up uid=${key.uid} alias=${key.alias}")
+                                successReply()
+                            }
+                            DeleteForwarding.PreDecision.FORWARD -> {
+                                Logger.d("deleteKey pre-hook: cleaned up uid=${key.uid} alias=${key.alias}, forwarding")
+                                null
+                            }
                         }
-                        Logger.d("deleteKey pre-hook: cleaned up uid=${key.uid} alias=${key.alias}")
-                        return@runCatching successReply()
                     }
                 }
                 null
@@ -412,6 +440,28 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
         reply: Parcel?,
         resultCode: Int,
     ): Result {
+        if (code == deleteKeyTransaction) {
+            // consume the marker on every reply; only KEY_NOT_FOUND of a forwarded delete is rewritten
+            // keystore2 answers an error as a service-specific exception in the reply with transport status OK
+            val error = if (reply != null && resultCode == 0) {
+                runCatching { reply.serviceSpecificErrorCode() }.getOrNull().also { reply.setDataPosition(0) }
+            } else null
+            val rewrite = DeleteForwarding.replyAsSuccess(
+                {
+                    runCatching { forwardedDeleteOf(callingUid, data)?.let { pendingDeletes.consume(it) } == true }
+                        .onFailure { Logger.e("deleteKey post-hook marker lookup failed", it) }
+                        .getOrDefault(false)
+                },
+                error,
+                ResponseCode.KEY_NOT_FOUND,
+            )
+            data.setDataPosition(0)
+            if (rewrite) {
+                Logger.d("deleteKey post-hook: no real key under the forwarded alias uid=$callingUid")
+                return successReply()
+            }
+        }
+
         if (target != keystore || reply == null) return Skip
 
         if (

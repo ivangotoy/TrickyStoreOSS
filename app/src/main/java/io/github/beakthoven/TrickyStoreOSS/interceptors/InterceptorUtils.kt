@@ -212,4 +212,10 @@ object InterceptorUtils {
     fun Parcel.hasException(): Boolean {
         return runCatching { readException() }.exceptionOrNull() != null
     }
+
+    /** Error code of a reply that carries a ServiceSpecificException, read from the start of the parcel. */
+    fun Parcel.serviceSpecificErrorCode(): Int? {
+        setDataPosition(0)
+        return (runCatching { readException() }.exceptionOrNull() as? ServiceSpecificException)?.errorCode
+    }
 }
