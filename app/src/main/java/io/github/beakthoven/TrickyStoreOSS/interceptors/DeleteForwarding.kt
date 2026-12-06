@@ -8,9 +8,30 @@ package io.github.beakthoven.TrickyStoreOSS.interceptors
  * deleteKey of a software key: after the software store drops it, an alias-addressed delete also goes to
  * keystore2 so a real key kept under the same alias is deleted too. keystore2's KEY_NOT_FOUND for such a
  * delete means only the software key existed, which is a successful delete.
+ * ungrant of a software key works the same way: the module's grant is dropped, and an alias-addressed ungrant also
+ * goes to keystore2 so a grant of a real key under the same alias is removed too; keystore2 answers KEY_NOT_FOUND
+ * when it holds no key under the alias (database.rs ungrant -> load_access_tuple), which is a successful ungrant.
  */
 object DeleteForwarding {
     enum class PreDecision { FORWARD, SHORT_CIRCUIT, ERROR }
+
+    enum class Operation { DELETE, UNGRANT }
+
+    /** A forwarded call's marker: matched only by a post-hook of the same operation, key and grantee. */
+    data class Marker<K : Any>(val operation: Operation, val key: K, val granteeUid: Int?)
+
+    fun <K : Any> deleteMarker(key: K): Marker<K> = Marker(Operation.DELETE, key, null)
+
+    fun <K : Any> ungrantMarker(key: K, granteeUid: Int): Marker<K> = Marker(Operation.UNGRANT, key, granteeUid)
+
+    /**
+     * ungrant of a software key: [removeLocal] drops the module's grant whatever happens next; an alias-addressed
+     * ungrant is then forwarded when [mark] records it, else it is answered here.
+     */
+    fun ungrantDecision(aliasAddressed: Boolean, removeLocal: () -> Unit, mark: () -> Boolean): PreDecision {
+        removeLocal()
+        return preDecision(true, aliasAddressed, mark)
+    }
 
     /**
      * [aliasAddressed]: the descriptor names the key by alias (Domain APP / SELINUX). KEY_ID and GRANT
@@ -24,8 +45,8 @@ object DeleteForwarding {
     }
 
     /**
-     * Post-hook of every deleteKey: [consume] drops this delete's marker whatever keystore2 answered; the
-     * reply is replaced by success (true) only for keystore2's KEY_NOT_FOUND to a forwarded delete.
+     * Post-hook of every forwarded deleteKey / ungrant: [consume] drops this call's marker whatever keystore2
+     * answered; the reply is replaced by success (true) only for keystore2's KEY_NOT_FOUND to a forwarded call.
      */
     fun replyAsSuccess(consume: () -> Boolean, serviceSpecificError: Int?, keyNotFound: Int): Boolean {
         val forwarded = consume()

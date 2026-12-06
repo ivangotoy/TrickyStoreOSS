@@ -9,6 +9,8 @@ import org.junit.Test
 /**
  * deleteKey of a software key: an alias-addressed delete must also reach keystore2 (a real key may share the
  * alias), keystore2's KEY_NOT_FOUND for it is a successful delete, and the pre-to-post markers stay bounded.
+ * ungrant of a software key: the module's grant is dropped and an alias-addressed ungrant also reaches keystore2;
+ * its markers are never consumed by a delete reply, another grantee or another key, nor the reverse.
  */
 class DeleteForwardingTest {
     private val keyNotFound = 7 // keystore2 ResponseCode.KEY_NOT_FOUND
@@ -40,6 +42,33 @@ class DeleteForwardingTest {
             DeleteForwarding.replyAsSuccess({ pending.consume("a") }, error, keyNotFound)
             assertEquals("marker left after reply $error", 0, pending.count())
         }
+    }
+
+    @Test
+    fun aliasAddressedUngrantIsForwardedAndTheLocalGrantStillDropped() {
+        var removed = 0
+        var marks = 0
+        assertEquals(PreDecision.FORWARD, DeleteForwarding.ungrantDecision(true, { removed++ }) { marks++; true })
+        assertEquals("KEY_ID / GRANT descriptor", PreDecision.SHORT_CIRCUIT,
+            DeleteForwarding.ungrantDecision(false, { removed++ }) { marks++; true })
+        assertEquals("marker cap reached", PreDecision.SHORT_CIRCUIT,
+            DeleteForwarding.ungrantDecision(true, { removed++ }) { marks++; false })
+        assertEquals("module grant dropped on every path", 3, removed)
+        assertEquals("marked only when forwarding is otherwise allowed", 2, marks)
+    }
+
+    @Test
+    fun ungrantAndDeleteMarkersNeverMatchEachOther() {
+        val pending = DeleteForwarding.PendingDeletes<DeleteForwarding.Marker<String>>(capacity = 8, ttlNanos = Long.MAX_VALUE, clock = { 0L })
+        assertTrue(pending.mark(DeleteForwarding.ungrantMarker("a", 10010)))
+        assertFalse("a delete reply consumed an ungrant marker", pending.consume(DeleteForwarding.deleteMarker("a")))
+        assertFalse("an ungrant for another grantee consumed the marker", pending.consume(DeleteForwarding.ungrantMarker("a", 10011)))
+        assertFalse("an ungrant of another key consumed the marker", pending.consume(DeleteForwarding.ungrantMarker("b", 10010)))
+        assertTrue(DeleteForwarding.replyAsSuccess({ pending.consume(DeleteForwarding.ungrantMarker("a", 10010)) }, keyNotFound, keyNotFound))
+        assertTrue(pending.mark(DeleteForwarding.deleteMarker("a")))
+        assertFalse("an ungrant reply consumed a delete marker", pending.consume(DeleteForwarding.ungrantMarker("a", 10010)))
+        assertTrue(pending.consume(DeleteForwarding.deleteMarker("a")))
+        assertEquals(0, pending.count())
     }
 
     @Test
