@@ -55,3 +55,7 @@
 ### Fork fixes after v3.1.0-303-91a5a41-release-ci9
 
 - Key deletion: deleting by alias a key the module generated in software now also deletes a real keystore2 key stored under the same alias, instead of leaving it to come back on the next read; when keystore2 holds no key under that alias the delete still succeeds.
+
+### Fork fixes after v3.1.0-306-cccc3da-release-ci10
+
+- Grant removal: removing by alias a grant of a key the module generated in software now also removes a real keystore2 grant of a real key stored under the same alias, instead of leaving the grantee its access; when keystore2 holds no key under that alias the removal still succeeds.
