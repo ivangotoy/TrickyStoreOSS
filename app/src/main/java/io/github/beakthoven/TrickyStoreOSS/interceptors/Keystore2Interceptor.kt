@@ -195,6 +195,10 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                                 Logger.d("deleteKey pre-hook: cleaned up uid=${key.uid} alias=${key.alias}, forwarding")
                                 null
                             }
+                            DeleteForwarding.PreDecision.FORWARD_UNMARKED -> {
+                                Logger.w("deleteKey pre-hook: marker map full, forwarding uid=${key.uid} alias=${key.alias} unmarked")
+                                null
+                            }
                         }
                     }
                 }
@@ -332,7 +336,10 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                             )
                         },
                     ) { pendingDeletes.mark(DeleteForwarding.ungrantMarker(key, granteeUid)) }
-                    return@runCatching if (decision == DeleteForwarding.PreDecision.FORWARD) Continue else successReply()
+                    if (decision == DeleteForwarding.PreDecision.FORWARD_UNMARKED) {
+                        Logger.w("ungrant pre-hook: marker map full, forwarding uid=$callingUid alias=${key.alias} unmarked")
+                    }
+                    return@runCatching if (decision == DeleteForwarding.PreDecision.SHORT_CIRCUIT) successReply() else Continue
                 }
                 if (key != null) {
                     // real key: forward the ungrant and drop our tracking for it

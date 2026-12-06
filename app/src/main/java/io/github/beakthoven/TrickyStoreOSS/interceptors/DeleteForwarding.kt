@@ -13,7 +13,8 @@ package io.github.beakthoven.TrickyStoreOSS.interceptors
  * when it holds no key under the alias (database.rs ungrant -> load_access_tuple), which is a successful ungrant.
  */
 object DeleteForwarding {
-    enum class PreDecision { FORWARD, SHORT_CIRCUIT, ERROR }
+    /** FORWARD_UNMARKED: forwarded without a marker (map full); keystore2's reply then passes through as it is. */
+    enum class PreDecision { FORWARD, FORWARD_UNMARKED, SHORT_CIRCUIT, ERROR }
 
     enum class Operation { DELETE, UNGRANT }
 
@@ -26,7 +27,7 @@ object DeleteForwarding {
 
     /**
      * ungrant of a software key: [removeLocal] drops the module's grant whatever happens next; an alias-addressed
-     * ungrant is then forwarded when [mark] records it, else it is answered here.
+     * ungrant is then forwarded, marked when [mark] records it.
      */
     fun ungrantDecision(aliasAddressed: Boolean, removeLocal: () -> Unit, mark: () -> Boolean): PreDecision {
         removeLocal()
@@ -36,12 +37,15 @@ object DeleteForwarding {
     /**
      * [aliasAddressed]: the descriptor names the key by alias (Domain APP / SELINUX). KEY_ID and GRANT
      * numbers of a software key are module-made, keystore2 would look them up in its own database.
-     * [mark] records the pending delete for the post-hook; when it cannot, the delete is answered here.
+     * [mark] records the pending delete for the post-hook; when it cannot (map full), the call is still forwarded,
+     * unmarked: a real key or grant under the alias is then removed and keystore2's own reply is passed through,
+     * instead of a success answered here that would leave it in place.
      */
     fun preDecision(cleanupOk: Boolean, aliasAddressed: Boolean, mark: () -> Boolean): PreDecision = when {
         !cleanupOk -> PreDecision.ERROR
-        aliasAddressed && mark() -> PreDecision.FORWARD
-        else -> PreDecision.SHORT_CIRCUIT
+        !aliasAddressed -> PreDecision.SHORT_CIRCUIT
+        mark() -> PreDecision.FORWARD
+        else -> PreDecision.FORWARD_UNMARKED
     }
 
     /**
