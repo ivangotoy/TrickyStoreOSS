@@ -102,16 +102,26 @@ reset=$(run_foreground reset reset 3 2)
 [ "$(read_count "$reset")" -eq 6 ] || fail "stable run should reset the failure budget (expected 6 invocations)"
 grep -q 'stability reset' "$(read_dir "$reset")/log" || fail "missing stability reset log"
 
-# A live supervisor owner prevents an additional daemon from starting.
+# A live supervisor owner prevents an additional daemon from starting. The contending workers run in
+# the foreground, so their check is over before the assertions; a second daemon run would exit at once.
 mkdir -p "$TMP/locked"
 cp "$SERVICE" "$TMP/locked/service.sh"
 cat > "$TMP/locked/daemon" <<'MOCK'
 #!/bin/sh
+echo run >> "$LOCKED_RUNS"
+[ "$(wc -l < "$LOCKED_RUNS")" -eq 1 ] || exit 7
 printf '%s\n' "$$" > "$LOCKED_DAEMON_PID"
 exec sleep 60
 MOCK
 chmod +x "$TMP/locked/daemon"
-export LOCKED_DAEMON_PID="$TMP/locked/daemon.pid"
+export LOCKED_DAEMON_PID="$TMP/locked/daemon.pid" LOCKED_RUNS="$TMP/locked/runs"
+: > "$LOCKED_RUNS"
+contend_locked() {
+  owner=$(cat "$TMP/locked/.service.lock/pid")
+  (cd "$TMP/locked" && TSOSS_SUPERVISOR_MAX_FAILURES=1 TSOSS_SUPERVISOR_FOREGROUND=true sh ./service.sh --worker) >/dev/null 2>&1 || true
+  [ "$(wc -l < "$LOCKED_RUNS" | tr -d ' ')" -eq 1 ] || fail "$1: a second daemon started over a live supervisor lock"
+  [ "$(cat "$TMP/locked/.service.lock/pid" 2>/dev/null)" = "$owner" ] || fail "$1: the live supervisor lock was replaced"
+}
 (cd "$TMP/locked" && TSOSS_SUPERVISOR_FOREGROUND=true sh ./service.sh --worker) > "$TMP/locked/log" 2>&1 &
 lock_owner=$!
 waited=0
@@ -121,11 +131,9 @@ while [ ! -e "$TMP/locked/.service.lock/starttime" ] && [ "$waited" -lt 5 ]; do
 done
 [ -e "$TMP/locked/.service.lock/starttime" ] || fail "live supervisor did not write identity"
 [ -s "$LOCKED_DAEMON_PID" ] || fail "live supervisor did not start daemon"
-(cd "$TMP/locked" && sh ./service.sh) >/dev/null 2>&1
-[ -e "$TMP/locked/.service.lock" ] || fail "contending supervisor removed live lock"
+contend_locked "live lock"
 rm -f "$TMP/locked/.service.lock/boot_id" "$TMP/locked/.service.lock/starttime"
-(cd "$TMP/locked" && sh ./service.sh) >/dev/null 2>&1
-[ -e "$TMP/locked/.service.lock" ] || fail "legacy live supervisor lock was not preserved"
+contend_locked "legacy live lock"
 kill -TERM "$lock_owner" 2>/dev/null || true
 kill -TERM "$(cat "$LOCKED_DAEMON_PID")" 2>/dev/null || true
 wait "$lock_owner" 2>/dev/null || true
