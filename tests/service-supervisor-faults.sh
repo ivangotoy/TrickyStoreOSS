@@ -168,7 +168,7 @@ exit 99
 MOCK
 chmod +x "$TMP/mismatch/daemon"
 current_boot_id=$(cat /proc/sys/kernel/random/boot_id)
-current_starttime=$(awk '{ sub(/^.*\\) /, ""); print $20 }' /proc/$$/stat)
+current_starttime=$(awk '{ sub(/^.*[)] /, ""); print $20 }' /proc/$$/stat)
 printf '%s\n' "$$" > "$TMP/mismatch/.service.lock/pid"
 printf '%s\n' "$current_boot_id" > "$TMP/mismatch/.service.lock/boot_id"
 printf '%s\n' "${current_starttime}0" > "$TMP/mismatch/.service.lock/starttime"
