@@ -128,6 +128,16 @@ public final class Parcel {
         return value instanceof NullValue ? null : ((byte[]) value).clone();
     }
 
+    // a local binder is one flat_binder_object (24 bytes on 64-bit) in the platform encoding
+    public void writeStrongBinder(IBinder value) {
+        put(value == null ? new NullValue() : value, 24);
+    }
+
+    public IBinder readStrongBinder() {
+        Object value = take();
+        return value instanceof NullValue ? null : (IBinder) value;
+    }
+
     public void writeInterfaceToken(String descriptor) {
         writeString(descriptor);
     }
