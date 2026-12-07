@@ -60,3 +60,7 @@
 
 - Grant removal: removing by alias a grant of a key the module generated in software now also removes a real keystore2 grant of a real key stored under the same alias, instead of leaving the grantee its access; when keystore2 holds no key under that alias the removal still succeeds.
 - Key deletion and grant removal: when the record of pending forwarded deletions and grant removals is full (256 within 60 s), an alias deletion or grant removal of a key the module generated in software still reaches keystore2, so a real key or grant under the same alias is removed; before, it was answered with success and the real key or grant stayed. In that case an alias that held only the software key gets keystore2's own KEY_NOT_FOUND.
+
+### Fork fixes after v3.1.0-314-e000995-release-ci11
+
+- Key count: the number of keys keystore2 reports for an app (KeyStore.size()) now includes the keys the module generated in software for it, as the alias list (KeyStore.aliases()) already did; before, the count left them out. A software key whose alias also names a real keystore2 key is counted twice.
