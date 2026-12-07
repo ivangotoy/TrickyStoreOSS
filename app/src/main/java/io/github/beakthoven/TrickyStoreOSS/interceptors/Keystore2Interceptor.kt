@@ -41,6 +41,7 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
     private val updateSubcomponentTransaction = transactCode("updateSubcomponent")
     private val listEntriesTransaction = transactCode("listEntries")
     private val listEntriesBatchedTransaction = transactCode("listEntriesBatched")
+    private val getNumberOfEntriesTransaction = transactCode("getNumberOfEntries")
     private val grantTransaction = transactCode("grant")
     private val ungrantTransaction = transactCode("ungrant")
     private val domainGrant: Int = Domain.GRANT
@@ -53,6 +54,7 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                 updateSubcomponentTransaction,
                 listEntriesTransaction,
                 listEntriesBatchedTransaction,
+                getNumberOfEntriesTransaction,
                 grantTransaction,
                 ungrantTransaction,
             )
@@ -436,7 +438,29 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
         ) {
             return Continue
         }
+        if (code == getNumberOfEntriesTransaction && SecurityLevelInterceptor.keys.keys.any { it.uid == callingUid }) {
+            return Continue
+        }
         return Skip
+    }
+
+    // KeyStore.size() (AndroidKeyStoreSpi.engineSize) counts through getNumberOfEntries, not listEntries: add the
+    // caller's software keys to keystore2's count. A software alias that also names a real key is counted twice.
+    private fun addSoftwareEntries(callingUid: Int, data: Parcel, reply: Parcel, resultCode: Int): Result {
+        val raw = runCatching {
+            if (resultCode != 0) return@runCatching Skip
+            data.enforceInterface(IKeystoreService.DESCRIPTOR)
+            if (data.readInt() != Domain.APP) return@runCatching Skip
+            if (reply.hasException()) return@runCatching Skip
+            val count = reply.readInt()
+            val software = SecurityLevelInterceptor.keys.keys.count { it.uid == callingUid }
+            if (software == 0) return@runCatching Skip
+            val p = Parcel.obtain()
+            p.writeNoException()
+            p.writeInt(count + software)
+            OverrideReply(0, p)
+        }
+        return raw.onFailure { Logger.e("getNumberOfEntries count failed uid=$callingUid", it) }.getOrNull() ?: Skip
     }
 
     private fun safeTypedObjectReply(response: KeyEntryResponse, label: String): Result {
@@ -520,6 +544,8 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
         ) {
             return mergeListEntries(callingUid, code, data, reply, resultCode)
         }
+
+        if (code == getNumberOfEntriesTransaction) return addSoftwareEntries(callingUid, data, reply, resultCode)
 
         if (code == deleteKeyTransaction && resultCode == 0) {
             val raw = runCatching {
