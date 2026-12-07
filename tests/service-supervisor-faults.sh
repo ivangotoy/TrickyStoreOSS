@@ -13,38 +13,6 @@ fail() {
   exit 1
 }
 
-run_case() {
-  name=$1
-  shift
-  dir="$TMP/$name"
-  mkdir -p "$dir"
-  cp "$SERVICE" "$dir/service.sh"
-  cat > "$dir/daemon" <<'MOCK'
-#!/bin/sh
-printf '%s\n' "$*" >> "$MOCK_LOG"
-MOCK_COUNT=$(wc -l < "$MOCK_LOG")
-case "$MOCK_MODE:$MOCK_COUNT" in
-  nonzero:*) exit 7 ;;
-  zero:*) exit 0 ;;
-  reset:1|reset:2) exit 7 ;;
-  reset:3) sleep 2; exit 7 ;;
-  reset:*) exit 7 ;;
-esac
-MOCK
-  chmod +x "$dir/daemon"
-  export MOCK_LOG="$dir/invocations" MOCK_MODE="$1"
-  shift
-  : > "$MOCK_LOG"
-  set +e
-  (cd "$dir" && env TSOSS_SUPERVISOR_MAX_FAILURES="${MAX_FAILURES:-3}" \
-    TSOSS_SUPERVISOR_STABILITY_SECONDS="${STABILITY_SECONDS:-2}" \
-    TSOSS_SUPERVISOR_BACKOFF_MAX=1 "$@" sh ./service.sh) > "$dir/log" 2>&1
-  result=$?
-  set -e
-  count=$(wc -l < "$MOCK_LOG" | tr -d ' ')
-  printf '%s %s %s\n' "$result" "$count" "$dir"
-}
-
 run_foreground() {
   name=$1 mode=$2 failures=$3 stable=$4
   dir="$TMP/$name"
