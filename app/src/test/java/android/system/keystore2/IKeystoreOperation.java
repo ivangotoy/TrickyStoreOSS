@@ -9,8 +9,8 @@ import android.os.IInterface;
 
 /**
  * Test-only stand-in for the hidden AIDL interface (the :stub project is compileOnly, so it is absent
- * from unit tests). Stub is not a Binder here: android.jar's Binder cannot be constructed in unit
- * tests, and SoftwareOperationBinder only needs the interface methods.
+ * from unit tests). Stub is not a Binder here: SoftwareOperationBinder only needs the interface
+ * methods.
  */
 public interface IKeystoreOperation extends IInterface {
     void updateAad(byte[] aadInput);
