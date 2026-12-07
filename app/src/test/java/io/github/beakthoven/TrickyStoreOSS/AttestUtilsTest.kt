@@ -86,8 +86,8 @@ class AttestUtilsTest {
 
     /**
      * 910d472 on keystore2: no attempt before the back-off, while another attempt holds the flag, or once the
-     * result is final; a due request starts exactly one background attempt, whose failure (here the hidden
-     * ServiceManager is absent, so the probe throws) restarts the back-off at its end and frees the flag; the
+     * result is final; a due request starts exactly one background attempt, whose failure (here the
+     * ServiceManager stand-in has no services, so the probe throws) restarts the back-off at its end and frees the flag; the
      * next attempt waits twice as long.
      */
     @Test
