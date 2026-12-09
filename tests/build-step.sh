@@ -48,7 +48,7 @@ for kind in ok failed; do
   : > "$w/setpriv.log"
   rc=0
   # the caller's environment also holds a signing-secret name, an unrelated name and a name that
-  # is not a shell identifier: the build user (merged upstream code) gets none of them
+  # is not a shell identifier: the build user (code of the built tree) gets none of them
   (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" SIGN_KEY_PASSWORD="$(printf 'fake-%s' "$$")" \
     UNRELATED_NAME=1 'not.an.identifier=1' bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
@@ -65,7 +65,7 @@ for kind in ok failed; do
   grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
 done
 
-# The real build() of .forgejo/module-ci.conf (no upstream merge here: UPSTREAM_URL cleared) runs
+# The real build() of .forgejo/module-ci.conf (no upstream check here: UPSTREAM_URL cleared) runs
 # tests/run.sh before Gradle, with its TMPDIR under the build user's HOME. The fixture's suite
 # records its TMPDIR and passes or fails; the gradlew stub refuses to run unless that record is
 # there, then leaves a release zip in out/.
@@ -199,4 +199,40 @@ shape proc-live-thread 'build user processes did not exit' "$updesc"
 [ ! -e "$TMP/shape-proc-live-thread/.ci-out/desc" ] || fail "proc-live-thread: desc written while a build-uid thread was alive"
 unset proc
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone"
+# Upstream (UPSTREAM_URL, here a local repo) is never merged by the build: commits upstream has that
+# the dispatched commit lacks stop the build before build() runs, with no merge and no zip; an upstream
+# tip already in the dispatched commit builds that commit as it is.
+for kind in upstream-ahead upstream-merged; do
+  up="$TMP/$kind-up"
+  w="$TMP/$kind"
+  git init -q "$up" && echo base > "$up/file" && git -C "$up" add file &&
+    git -C "$up" -c user.name=t -c user.email=t@example.invalid commit -qm base > /dev/null 2>&1 || fail "$kind: upstream fixture"
+  git clone -q "$up" "$w" > /dev/null 2>&1 || fail "$kind: fork fixture"
+  mkdir -p "$w/.forgejo"
+  cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+  printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=%s\nbuild() { : > "$HOME/build-ran"; echo zip > "$OUT/module.zip"; }\n' \
+    "$up" "$(git -C "$up" symbolic-ref --short HEAD)" > "$w/.forgejo/module-ci.conf"
+  (cd "$w" && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm fork) > /dev/null 2>&1 ||
+    fail "$kind: fork commit"
+  if [ "$kind" = upstream-ahead ]; then
+    echo new > "$up/file2" && git -C "$up" add file2 &&
+      git -C "$up" -c user.name=t -c user.email=t@example.invalid commit -qm unreviewed > /dev/null 2>&1 || fail "$kind: upstream commit"
+  fi
+  base=$(git -C "$w" rev-parse HEAD)
+  : > "$w/setpriv.log"
+  rc=0
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="$TMP/proc-none" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+    REPOSITORY=owner/repo BASE_SHA="$base" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+  if [ "$kind" = upstream-ahead ]; then
+    [ "$rc" -ne 0 ] && grep -q 'has commits not on main' "$w/out.log" ||
+      fail "$kind: build did not refuse unmerged upstream commits: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+    [ "$(git -C "$w" rev-parse HEAD)" = "$base" ] || fail "$kind: upstream was merged into the build tree"
+    [ ! -e "$w/.ci-home/build-ran" ] || fail "$kind: build() ran"
+    [ ! -e "$w/.ci-out/module.zip" ] || fail "$kind: a module zip was left"
+  else
+    [ "$rc" -eq 0 ] && [ -f "$w/.ci-out/module.zip" ] || fail "$kind: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+    [ "$(head -n 1 "$w/.ci-out/src")" = "$base" ] || fail "$kind: built sha is not the dispatched commit"
+  fi
+done
+
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
