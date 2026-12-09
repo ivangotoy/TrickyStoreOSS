@@ -38,7 +38,7 @@ for kind in ok failed; do
   mkdir -p "$w/.forgejo"
   cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
   if [ "$kind" = ok ]; then
-    printf 'build() { echo zip > "$OUT/module.zip"; tr "\\000" "\\n" < /proc/$$/environ | sed "s/=.*//" > "$HOME/env-names"; }\n' \
+    printf 'build() { echo zip > "$OUT/module.zip"; tr "\\000" "\\n" < /proc/$$/environ | sed "s/=.*//" > "$HOME/env-names"; printf "%%s\\n" "$GRADLE_USER_HOME" > "$HOME/gradle-home"; }\n' \
       > "$w/.forgejo/module-ci.conf"
   else
     printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$w/.forgejo/module-ci.conf"
@@ -58,6 +58,12 @@ for kind in ok failed; do
     extra=$(grep -v -x -E 'PATH|GIT_HTTP_LOW_SPEED_LIMIT|GIT_HTTP_LOW_SPEED_TIME|HOME|LANG|GRADLE_USER_HOME|JAVA_HOME|JAVA_HOME_21|JAVA_HOME_26|ANDROID_HOME|ANDROID_SDK_ROOT|SERVER_URL|REPOSITORY|BASE_SHA|OUT|PWD|OLDPWD|SHLVL|_' \
       "$w/.ci-home/env-names" | tr '\n' ' ')
     [ -z "$extra" ] || fail "passing build: build user got variables outside the fixed set: $extra"
+    # the Gradle home belongs to this run's workspace: a home kept across runs would hand an earlier
+    # build's init scripts, wrapper distributions or cached jars to this build
+    case "$(cat "$w/.ci-home/gradle-home" 2>/dev/null)" in
+      "$w/.ci-home"/*) ;;
+      *) fail "passing build: GRADLE_USER_HOME outside the run's workspace: '$(cat "$w/.ci-home/gradle-home" 2>/dev/null)'" ;;
+    esac
   else
     [ "$rc" -ne 0 ] && grep -q "stub build failed" "$w/out.log" || fail "failing build: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
   fi
