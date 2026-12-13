@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.IInterface
 import android.os.ServiceManager
 import io.github.beakthoven.TrickyStoreOSS.AttestUtils.ProbeStatus
+import io.github.beakthoven.TrickyStoreOSS.AndroidUtils
 import io.github.beakthoven.TrickyStoreOSS.AttestUtils
 import io.github.beakthoven.TrickyStoreOSS.KeyBoxUtils
 import io.github.beakthoven.TrickyStoreOSS.interceptors.SecurityLevelInterceptor
@@ -285,7 +286,7 @@ object PkgConfig {
                     ?: contexts.getOrPut(current) { mutableListOf() }.add(trimmed)
             }
             val parsed = mutableMapOf<String, CustomPatchLevel>()
-            for ((ctx, lines) in contexts) parsePatchContext(lines)?.let { parsed[ctx] = it }
+            for ((ctx, lines) in contexts) parsePatchContext(ctx, lines)?.let { parsed[ctx] = it }
             globalPatchLevel = parsed[""]
             packagePatchLevels = parsed.filterKeys { it.isNotEmpty() }
             SecurityLevelInterceptor.invalidatePatchedResponses()
@@ -296,14 +297,31 @@ object PkgConfig {
         raw.onFailure { Logger.e("failed to update patch level", it) }
     }
 
-    private fun parsePatchContext(lines: List<String>): CustomPatchLevel? {
+    private val patchKeys = setOf("system", "vendor", "boot", "all")
+
+    private fun parsePatchContext(ctx: String, lines: List<String>): CustomPatchLevel? {
         if (lines.isEmpty()) return null
-        if (lines.size == 1 && '=' !in lines[0]) return CustomPatchLevel(all = lines[0])
+        val where = if (ctx.isEmpty()) "global section" else "section [$ctx]"
+        fun warnValue(key: String, value: String) {
+            if (!AndroidUtils.isValidPatchLevelValue(value)) {
+                Logger.w("$PATCHLEVEL_FILE: invalid value '$value' for $key in $where; attestations omit that patch level")
+            }
+        }
+        if (lines.size == 1 && '=' !in lines[0]) return CustomPatchLevel(all = lines[0]).also { warnValue("all", lines[0]) }
         val map = mutableMapOf<String, String>()
         for (line in lines) {
             val idx = line.indexOf('=')
             if (idx > 0) {
-                map[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
+                val key = line.substring(0, idx).trim().lowercase()
+                val value = line.substring(idx + 1).trim()
+                if (key !in patchKeys) {
+                    Logger.w("$PATCHLEVEL_FILE: unknown key '$key' in $where ignored (keys: system, vendor, boot, all)")
+                    continue
+                }
+                map[key] = value
+                warnValue(key, value)
+            } else {
+                Logger.w("$PATCHLEVEL_FILE: line '$line' in $where ignored: no key=value")
             }
         }
         val all = map["all"]

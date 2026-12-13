@@ -182,19 +182,32 @@ object AndroidUtils {
             .replace("DD", d, ignoreCase = true)
     }
 
+    /** The month and, for a full date, the day of a resolved patch-level date; throws when [value] is no date. */
+    private fun patchDate(value: String): Pair<YearMonth, LocalDate?> {
+        val normalized = value.replace("-", "")
+        require(value.matches(Regex("\\d{6}|\\d{8}|\\d{4}-\\d{2}|\\d{4}-\\d{2}-\\d{2}")))
+        val year = normalized.substring(0, 4).toInt()
+        val month = normalized.substring(4, 6).toInt()
+        val yearMonth = YearMonth.of(year, month)
+        val date = if (normalized.length == 8) LocalDate.of(year, month, normalized.substring(6, 8).toInt()) else null
+        return yearMonth to date
+    }
+
     private fun parsePatchLevelValue(value: String, component: String, isLong: Boolean): Int? {
         return runCatching {
-            val normalized = value.replace("-", "")
-            require(value.matches(Regex("\\d{6}|\\d{8}|\\d{4}-\\d{2}|\\d{4}-\\d{2}-\\d{2}")))
-            val year = normalized.substring(0, 4).toInt()
-            val month = normalized.substring(4, 6).toInt()
-            val yearMonth = YearMonth.of(year, month)
-            val date = if (normalized.length == 8) LocalDate.of(year, month, normalized.substring(6, 8).toInt()) else null
+            val (yearMonth, date) = patchDate(value)
             if (isLong && date != null) date.year * 10000 + date.monthValue * 100 + date.dayOfMonth
             else if (isLong) yearMonth.year * 10000 + yearMonth.monthValue * 100
             else yearMonth.year * 100 + yearMonth.monthValue
         }.onFailure { Logger.e("Invalid patch level for $component", it) }.getOrNull()
     }
+
+    /** Whether a security_patch.txt value is a keyword or a date (placeholders resolved) the attestation can use. */
+    fun isValidPatchLevelValue(value: String): Boolean =
+        value.equals("prop", ignoreCase = true) ||
+            value.equals("no", ignoreCase = true) ||
+            value.equals("device_default", ignoreCase = true) ||
+            runCatching { patchDate(resolveDateValue(value)) }.isSuccess
 
     private val osVersionMap =
         mapOf(

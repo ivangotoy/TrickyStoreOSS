@@ -108,6 +108,8 @@ The keys are `system`, `vendor`, `boot`, and `all`. `all` sets all three at once
 
 Dates can be written as `YYYY-MM-DD`, `YYYYMMDD`, or `YYYYMM`. `YYYY`, `MM`, and `DD` work as placeholders for the current year, month, and day; they resolve on every attestation, so `YYYY-MM-05` always lands on the 5th of the current month.
 
+When the file loads, every line it ignores (a line without `key=value` in a multi-line section, an unknown key) and every value no attestation can use is reported once in the log as a `security_patch.txt:` warning. Date placeholders are checked against the day the file loads.
+
 #### Special keywords
 
 - `no` omits that patch level tag entirely. The attestation reports nothing for it.
