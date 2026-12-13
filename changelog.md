@@ -68,3 +68,4 @@
 ### Fork changes after v3.1.0-319-98d8f3f-release-ci12
 
 - Keybox: when `keybox.xml` is rejected, the log line now names the parser's reason (for example `XmlPullParserException: Incomplete certificate chain`) instead of only the exception class. Errors raised outside the keybox parser (PEM and certificate decoding) are still named by class only, so no keybox content reaches the log.
+- Keybox: each certificate of a loaded keybox whose validity has ended is now reported with a warning that names its algorithm, its position in the chain and its expiry date (for example `Keybox EC certificate 1 of 2 expired on 2026-01-08 00:46:09 UTC`); the keybox still loads. The bundled AOSP sample keybox triggers it: its EC intermediate expired on 2026-01-08.

@@ -9,7 +9,12 @@ import android.security.keystore.KeyProperties
 import io.github.beakthoven.TrickyStoreOSS.CertificateGen.KeyBox
 import io.github.beakthoven.TrickyStoreOSS.logging.Logger
 import java.io.StringReader
+import java.security.cert.X509Certificate
+import java.text.SimpleDateFormat
 import java.util.Collections
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
@@ -257,6 +262,9 @@ object KeyBoxUtils {
         return true
     }
 
+    private fun expiryFormat(date: Date): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(date)
+
     private fun readElementText(parser: XmlPullParser): String {
         val sb = StringBuilder()
         var depth = 1
@@ -303,6 +311,13 @@ object KeyBoxUtils {
             Logger.w("Keybox algorithm attribute disagrees with parsed key; using parsed key")
         }
         val certs = certTexts.map { CertificateUtils.parseCertificate(it).getOrThrow() }
+        val now = Date()
+        certs.forEachIndexed { index, cert ->
+            val notAfter = (cert as? X509Certificate)?.notAfter ?: return@forEachIndexed
+            if (notAfter.before(now)) {
+                Logger.w("Keybox $algorithmName certificate ${index + 1} of ${certs.size} expired on ${expiryFormat(notAfter)}")
+            }
+        }
         return algorithmName to KeyBox(keyPair, Collections.unmodifiableList(certs))
     }
 }

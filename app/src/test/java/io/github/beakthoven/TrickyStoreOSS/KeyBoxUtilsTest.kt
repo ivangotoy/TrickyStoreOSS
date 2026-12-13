@@ -37,12 +37,12 @@ class KeyBoxUtilsTest {
         }
 
         /** PEM private key (written at runtime) and a self-signed PEM certificate for a fresh [algorithm] key. */
-        fun keyMaterial(algorithm: String): Pair<String, String> {
+        fun keyMaterial(algorithm: String, notAfter: Date = Date(4_000_000_000_000L)): Pair<String, String> {
             val kp = KeyPairGenerator.getInstance(algorithm, BouncyCastleProvider.PROVIDER_NAME)
                 .apply { initialize(if (algorithm == "EC") 256 else 2048) }
                 .generateKeyPair()
             val name = X500Name("CN=test keybox")
-            val holder = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_000_000_000_000L), name, kp.public)
+            val holder = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), notAfter, name, kp.public)
                 .build(JcaContentSignerBuilder(if (algorithm == "EC") "SHA256withECDSA" else "SHA256withRSA").build(kp.private))
             return pem(kp.private) to pem(JcaX509CertificateConverter().getCertificate(holder))
         }
@@ -159,5 +159,24 @@ class KeyBoxUtilsTest {
         assertTrue("no rejection logged: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("previous snapshot retained (") })
         assertFalse("key material logged: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("TOPSECRETKEYMATERIAL") })
         KeyBoxUtils.readFromXml(null)
+    }
+
+    /** An expired keybox certificate still loads, with a warning naming the chain position and the expiry date. */
+    @Test
+    fun expiredCertificateWarnsAndStillLoads() {
+        val (key, cert) = keyMaterial("EC", notAfter = Date(1_700_000_000_000L))
+        val (algorithm, _) = store("ecdsa", key, cert)
+        assertEquals("EC", algorithm)
+        assertTrue(
+            "no expiry warning: ${android.util.Log.lines}",
+            android.util.Log.lines.any { it.contains("Keybox EC certificate 1 of 1 expired on 2023-11-14 22:13:20 UTC") },
+        )
+    }
+
+    @Test
+    fun validCertificateDoesNotWarnAboutExpiry() {
+        val (key, cert) = keyMaterial("RSA")
+        store("rsa", key, cert)
+        assertFalse("expiry warning for a valid certificate: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("expired on") })
     }
 }
