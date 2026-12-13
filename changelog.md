@@ -69,3 +69,4 @@
 
 - Keybox: when `keybox.xml` is rejected, the log line now names the parser's reason (for example `XmlPullParserException: Incomplete certificate chain`) instead of only the exception class. Errors raised outside the keybox parser (PEM and certificate decoding) are still named by class only, so no keybox content reaches the log.
 - Keybox: each certificate of a loaded keybox whose validity has ended is now reported with a warning that names its algorithm, its position in the chain and its expiry date (for example `Keybox EC certificate 1 of 2 expired on 2026-01-08 00:46:09 UTC`); the keybox still loads. The bundled AOSP sample keybox triggers it: its EC intermediate expired on 2026-01-08.
+- Release builds: the JVM unit tests (`:app:testDebugUnitTest`) now run in the same Gradle invocation as `assembleRelease`; a failing test stops the release before a zip is taken, as a failing shell test already did.

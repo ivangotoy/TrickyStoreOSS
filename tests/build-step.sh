@@ -74,8 +74,9 @@ done
 # The real build() of .forgejo/module-ci.conf (no upstream check here: UPSTREAM_URL cleared) runs
 # tests/run.sh before Gradle, with its TMPDIR under the build user's HOME. The fixture's suite
 # records its TMPDIR and passes or fails; the gradlew stub refuses to run unless that record is
-# there, then leaves a release zip in out/.
-for kind in suite-ok suite-failed; do
+# there, then leaves a release zip in out/. In unit-failed the stub fails the JVM unit test task
+# (after it left the zip): the release must stop with no module zip.
+for kind in suite-ok suite-failed unit-failed; do
   w="$TMP/$kind"
   mkdir -p "$w/.forgejo" "$w/tests"
   cp "$ROOT/.forgejo/module-ci.sh" "$ROOT/.forgejo/module-ci.conf" "$w/.forgejo/"
@@ -84,12 +85,14 @@ for kind in suite-ok suite-failed; do
   [ "$kind" = suite-failed ] && rc_suite=1
   printf '#!/bin/sh\nprintf "%%s\\n" "$TMPDIR" > "$HOME/suite-tmpdir"\necho "stub suite rc=%s" >&2\nexit %s\n' \
     "$rc_suite" "$rc_suite" > "$w/tests/run.sh"
+  [ "$kind" = unit-failed ] && : > "$w/unit-fails"
   cat > "$w/gradlew" <<'EOF'
 #!/bin/sh
 echo "$*" > "$HOME/gradle-ran"
 read -r t < "$HOME/suite-tmpdir" || exit 3
 case "$t" in "$HOME"/*) ;; *) exit 4 ;; esac
 mkdir -p out && echo zip > out/stub-Release.zip
+case " $* " in *" :app:testDebugUnitTest "*) [ ! -e unit-fails ] || { echo "stub unit tests failed" >&2; exit 5; } ;; esac
 EOF
   (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1 ||
     fail "$kind: fixture repo"
@@ -105,6 +108,9 @@ EOF
   if [ "$kind" = suite-ok ]; then
     [ "$rc" -eq 0 ] && [ -f "$w/.ci-out/module.zip" ] || fail "passing suite: build rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
     [ -f "$w/.ci-home/gradle-ran" ] || fail "passing suite: Gradle did not run"
+  elif [ "$kind" = unit-failed ]; then
+    [ "$rc" -ne 0 ] || fail "failing unit tests: build exit 0 (Gradle ran: $(cat "$w/.ci-home/gradle-ran" 2>/dev/null))"
+    [ ! -e "$w/.ci-out/module.zip" ] || fail "failing unit tests: a module zip was left"
   else
     [ "$rc" -ne 0 ] || fail "failing suite: build exit 0"
     [ ! -e "$w/.ci-home/gradle-ran" ] || fail "failing suite: Gradle ran after the suite failed"
@@ -241,4 +247,4 @@ for kind in upstream-ahead upstream-merged; do
   fi
 done
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
