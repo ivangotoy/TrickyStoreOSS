@@ -29,7 +29,8 @@ object PersistenceManager {
     private const val MAX_BLOB_BYTES = 8 * 1024 * 1024
     private const val MAX_CHAIN_COUNT = 64
     private const val MAX_INT_LIST_COUNT = 256
-    private val dir = File("/data/adb/tricky_store/keys")
+    // the daemon never changes it; unit tests point it at a temporary directory
+    internal var dir = File("/data/adb/tricky_store/keys")
 
     data class UseState(
         val lifetimeRemaining: Int?,
