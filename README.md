@@ -197,6 +197,12 @@ git submodule update --init --recursive
 
 The zip is written to `out/`. This fork's changes on top of upstream are listed in [FORK-CHANGELOG.md](FORK-CHANGELOG.md), which the module's update feed links as its changelog; `changelog.md` holds upstream's release notes.
 
+Gradle checks the wrapper distribution against `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` and every downloaded dependency against `gradle/verification-metadata.xml`. After changing the Gradle version, update `distributionSha256Sum` from the `.sha256` file Gradle publishes next to the distribution; after changing a dependency or plugin, regenerate the metadata from an empty Gradle home:
+
+```
+./gradlew --no-configuration-cache --write-verification-metadata sha256 :app:testDebugUnitTest assembleRelease
+```
+
 ## Tests
 
 - Shell tests of the module scripts and the release tooling: `sh tests/run.sh` (POSIX sh, bash, dash or busybox ash; cases whose tools are missing are skipped).
