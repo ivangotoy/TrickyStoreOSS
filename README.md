@@ -195,7 +195,7 @@ git submodule update --init --recursive
 ./gradlew assembleRelease
 ```
 
-The zip is written to `out/`.
+The zip is written to `out/`. This fork's changes on top of upstream are listed in [FORK-CHANGELOG.md](FORK-CHANGELOG.md), which the module's update feed links as its changelog; `changelog.md` holds upstream's release notes.
 
 ## Tests
 
