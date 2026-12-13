@@ -71,6 +71,8 @@ All config files take effect immediately — no reboot needed after step 1.
 </AndroidAttestation>
 ```
 
+Without a keybox of your own, the installer places the public AOSP software-attestation sample keybox there. It is a software sample, not a hardware keybox, and the intermediate certificate of its EC chain expired on 2026-01-08; the daemon logs a warning for every expired certificate of a loaded keybox. When a keybox is rejected, the previous one stays loaded and the log line names the reason.
+
 ### `target.txt` — mode selection
 
 Tricky Store OSS supports two modes: **leaf certificate hacking** and **certificate generation**. On TEE-broken devices, leaf hacking won't work since the leaf certificate can't be retrieved from TEE. The module picks the right mode automatically per device.
@@ -106,7 +108,7 @@ A package inherits anything it does not set from the global block. For example: 
 
 The keys are `system`, `vendor`, `boot`, and `all`. `all` sets all three at once and any single key overrides it.
 
-Dates can be written as `YYYY-MM-DD`, `YYYYMMDD`, or `YYYYMM`. `YYYY`, `MM`, and `DD` work as placeholders for the current year, month, and day; they resolve on every attestation, so `YYYY-MM-05` always lands on the 5th of the current month.
+Dates can be written as `YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM`, or `YYYYMM`. A value that is no valid date or keyword makes attestations omit that patch level. `YYYY`, `MM`, and `DD` work as placeholders for the current year, month, and day; they resolve on every attestation, so `YYYY-MM-05` always lands on the 5th of the current month.
 
 When the file loads, every line it ignores (a line without `key=value` in a multi-line section, an unknown key) and every value no attestation can use is reported once in the log as a `security_patch.txt:` warning. Date placeholders are checked against the day the file loads.
 
@@ -158,6 +160,49 @@ boot=device_default
 GMS overrides only `system`; it inherits `vendor=device_default` and `boot=no` from the global block. The demo app sets all three to `2025-09-15` via `all`, then carves boot back out to the real device value.
 
 > This only affects KeyAttestation results. `resetprop` can be used separately if you need to change system properties.
+
+### `tee_status`
+
+Written by the daemon, not read: `/data/adb/tricky_store/tee_status` records the result of the start-up attestation probe that automatic mode is based on. It is written when an app first uses the keystore and rewritten when a background re-probe reaches a final result.
+
+```
+status=AVAILABLE|FAILED|UNAVAILABLE
+category=none|<failure category>
+serviceErrorCode=none|<keystore2 error code>
+teeBroken=false|true|unknown
+```
+
+`AVAILABLE` selects leaf hacking, `FAILED` certificate generation; `UNAVAILABLE` (probe not finished, for example keystore2 not ready yet) leaves automatic-mode packages alone until a re-probe succeeds.
+
+### Logs
+
+The daemon and the injected library log to logcat with the tag `TrickyStoreOSS`:
+
+```
+logcat -s TrickyStoreOSS
+```
+
+Keybox loading, `security_patch.txt` warnings and the probe result are reported there. The supervisor in `service.sh` writes the daemon's start and exit lines to the same log.
+
+---
+
+## Building
+
+The module zip is built with Gradle (JDK 26, Android SDK and NDK), with the submodules checked out:
+
+```
+git submodule update --init --recursive
+./gradlew assembleRelease
+```
+
+The zip is written to `out/`.
+
+## Tests
+
+- Shell tests of the module scripts and the release tooling: `sh tests/run.sh` (POSIX sh, bash, dash or busybox ash; cases whose tools are missing are skipped).
+- JVM unit tests of the daemon: `./gradlew :app:testDebugUnitTest`.
+
+The release build runs both and stops on a failing test.
 
 ---
 
