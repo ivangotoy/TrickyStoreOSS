@@ -204,6 +204,8 @@ The zip is written to `out/`. This fork's changes on top of upstream are listed 
 
 The release build runs both and stops on a failing test.
 
+On this forge, every push to `main` also runs the shell tests (`.forgejo/workflows/tests.yml`), so a failing test shows up before a release is started.
+
 ---
 
 ## Contributing

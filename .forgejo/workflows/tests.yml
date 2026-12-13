@@ -1,0 +1,36 @@
+# Runs the host-side shell tests (tests/run.sh) on every push to main, so a broken test shows up
+# before a release is dispatched. Shell tests only: the JVM unit tests need the Android SDK and a
+# full Gradle download, and run in every release build (module-ci.conf build()).
+# No secret is used. The release's own update.json commit does not start it.
+name: tests
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - .forgejo/update.json
+
+jobs:
+  shell-tests:
+    runs-on: kernelsu-ci-plain
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (the pushed commit)
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          BASE_SHA: ${{ github.sha }}
+          GIT_HTTP_LOW_SPEED_LIMIT: 1024
+          GIT_HTTP_LOW_SPEED_TIME: 60
+        run: |
+          set -eu
+          git clone -q --branch main "$SERVER_URL/$REPOSITORY.git" src
+          git -C src checkout -q --detach "$BASE_SHA"
+      - name: Shell tests (unprivileged user)
+        run: |
+          set -eu
+          mkdir -p tmp
+          chown -R 1000:1000 src tmp
+          env -i PATH="$PATH" HOME="$PWD/tmp" TMPDIR="$PWD/tmp" LANG=C.UTF-8 \
+            setpriv --reuid=1000 --regid=1000 --clear-groups sh src/tests/run.sh

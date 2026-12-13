@@ -70,6 +70,7 @@ run_test release-token.sh
 run_test build-step.sh
 run_test workflow-dispatch.sh
 run_test workflow-concurrency.sh
+run_test workflow-push.sh
 
 if [ "$failures" -ne 0 ]; then
   echo "run.sh: $failures check(s) failed"
