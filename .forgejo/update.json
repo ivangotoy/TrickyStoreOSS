@@ -1,6 +1,6 @@
 {
-  "version": "v3.1.0 (319-98d8f3f-release)-ci12",
-  "versionCode": 321,
-  "zipUrl": "https://git.digtvbg.com/ivangotoy/TrickyStoreOSS/releases/download/v3.1.0-319-98d8f3f-release-ci12/Tricky-Store-OSS-v3.1.0-319-98d8f3f-release-ci12.zip",
-  "changelog": "https://git.digtvbg.com/ivangotoy/TrickyStoreOSS/raw/commit/98d8f3f61c4428e2e6bc96778f3819d561abd8d7/changelog.md"
+  "version": "v3.1.0 (342-0da782c-release)-ci14",
+  "versionCode": 344,
+  "zipUrl": "https://git.digtvbg.com/ivangotoy/TrickyStoreOSS/releases/download/v3.1.0-342-0da782c-release-ci14/Tricky-Store-OSS-v3.1.0-342-0da782c-release-ci14.zip",
+  "changelog": "https://git.digtvbg.com/ivangotoy/TrickyStoreOSS/raw/commit/0da782c0fe2b3bf7489d0afd430ae1c68a50c511/FORK-CHANGELOG.md"
 }
