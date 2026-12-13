@@ -182,7 +182,7 @@ The daemon and the injected library log to logcat with the tag `TrickyStoreOSS`:
 logcat -s TrickyStoreOSS
 ```
 
-Keybox loading, `security_patch.txt` warnings and the probe result are reported there. The supervisor in `service.sh` writes the daemon's start and exit lines to the same log.
+Keybox loading, `security_patch.txt` warnings and the probe result are reported there. The supervisor in `service.sh` writes the daemon's start and exit lines to the same log. When the supervisor gives up restarting the daemon, it also puts `Daemon stopped by the supervisor (see logcat -s TrickyStoreOSS).` in front of the module's description, so the root manager shows it; the next boot takes it off.
 
 ---
 

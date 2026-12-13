@@ -11,6 +11,8 @@ BACKOFF_MAX=${TSOSS_SUPERVISOR_BACKOFF_MAX:-16}
 MAX_RESTARTS=${TSOSS_SUPERVISOR_MAX_RESTARTS:-10}
 HEALTHY_SECONDS=${TSOSS_SUPERVISOR_HEALTHY_SECONDS:-300}
 LOCKDIR="$MODDIR/.service.lock"
+# put in front of the module description while the supervisor has given up on the daemon
+STOP_MARK='Daemon stopped by the supervisor (see logcat -s TrickyStoreOSS). '
 
 case "$MAX_FAILURES" in
   ''|*[!0-9]*|0) MAX_FAILURES=5 ;;
@@ -94,6 +96,30 @@ lock_owner_state() {
   return 1
 }
 
+# mark_description add|clear: put STOP_MARK in front of module.prop's description, or take it off;
+# no module.prop, or nothing to change, leaves the file alone
+mark_description() {
+  prop="$MODDIR/module.prop"
+  [ -f "$prop" ] || return 0
+  if grep -F -q -- "description=$STOP_MARK" "$prop"; then
+    [ "$1" = add ] && return 0
+  else
+    [ "$1" = clear ] && return 0
+  fi
+  tmp="$prop.tmp.$$"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      description=*)
+        text=${line#description=}
+        text=${text#"$STOP_MARK"}
+        [ "$1" = add ] && text="$STOP_MARK$text"
+        line="description=$text"
+        ;;
+    esac
+    printf '%s\n' "$line"
+  done < "$prop" > "$tmp" && mv -f "$tmp" "$prop" || rm -f "$tmp"
+}
+
 run_supervisor() {
   if ! cd "$MODDIR"; then
     echo "TrickyStoreOSS: cannot enter module directory: $MODDIR"
@@ -160,6 +186,7 @@ run_supervisor() {
   }
   trap cleanup EXIT
   trap 'exit 1' HUP INT TERM
+  mark_description clear
 
   failures=0
   backoff=1
@@ -182,6 +209,7 @@ run_supervisor() {
       slow_exits=$((slow_exits + 1))
       if [ "$slow_exits" -ge "$MAX_RESTARTS" ]; then
         echo "TrickyStoreOSS: daemon exited $status after ${runtime}s; restart limit reached ($slow_exits runs past the stability window)"
+        mark_description add
         return 1
       fi
       echo "TrickyStoreOSS: daemon attempt $attempt exited $status after ${runtime}s; stability reset"
@@ -192,6 +220,7 @@ run_supervisor() {
     echo "TrickyStoreOSS: daemon attempt $attempt exited $status after ${runtime}s; failure $failures/$MAX_FAILURES"
     if [ "$failures" -ge "$MAX_FAILURES" ]; then
       echo "TrickyStoreOSS: daemon failure budget exhausted"
+      mark_description add
       return 1
     fi
 
