@@ -15,6 +15,9 @@ import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
 
 object KeyBoxUtils {
+    /** A keybox rejected by this parser for [reason], a fixed text that never quotes the document. */
+    private class KeyboxFormatException(val reason: String) : XmlPullParserException(reason)
+
     @Volatile private var keyboxSnapshot: Map<String, KeyBox> = emptyMap()
 
     val keyboxes: Map<String, KeyBox>
@@ -62,10 +65,10 @@ object KeyBoxUtils {
                 when (event) {
                     XmlPullParser.START_TAG -> {
                         val name = parser.name
-                        if (rootClosed) throw XmlPullParserException("Unexpected content after keybox document")
+                        if (rootClosed) throw KeyboxFormatException("Unexpected content after keybox document")
                         if (!rootSeen) {
                             if (name != "AndroidAttestation" || parser.depth != 1) {
-                                throw XmlPullParserException("Invalid keybox document root")
+                                throw KeyboxFormatException("Invalid keybox document root")
                             }
                             rootSeen = true
                         } else {
@@ -74,24 +77,24 @@ object KeyBoxUtils {
                                     when (name) {
                                         "NumberOfKeyboxes" -> {
                                             if (expectedKeyboxCount != null) {
-                                                throw XmlPullParserException("Duplicate keybox count")
+                                                throw KeyboxFormatException("Duplicate keybox count")
                                             }
                                             expectedKeyboxCount = readElementText(parser).trim().toIntOrNull()
                                                 ?.takeIf { it >= 0 }
-                                                ?: throw XmlPullParserException("Invalid keybox count")
+                                                ?: throw KeyboxFormatException("Invalid keybox count")
                                         }
                                         "Keybox" -> {
-                                            if (keyboxOpen) throw XmlPullParserException("Nested keybox element")
+                                            if (keyboxOpen) throw KeyboxFormatException("Nested keybox element")
                                             keyboxOpen = true
                                             keyboxKeyCount = 0
                                             keyboxBlockCount++
                                         }
-                                        else -> throw XmlPullParserException("Invalid keybox document element")
+                                        else -> throw KeyboxFormatException("Invalid keybox document element")
                                     }
                                 }
                                 3 -> {
                                     if (name != "Key" || !keyboxOpen || keyboxAlgorithm != null) {
-                                        throw XmlPullParserException("Invalid keybox element")
+                                        throw KeyboxFormatException("Invalid keybox element")
                                     }
                                     keyboxAlgorithm = parser.getAttributeValue(null, "algorithm")
                                     privateKeyText = null
@@ -101,48 +104,48 @@ object KeyBoxUtils {
                                     certTexts.clear()
                                 }
                                 4 -> {
-                                    if (keyboxAlgorithm == null) throw XmlPullParserException("Unexpected keybox entry")
+                                    if (keyboxAlgorithm == null) throw KeyboxFormatException("Unexpected keybox entry")
                                     when (name) {
                                         "PrivateKey" -> {
                                             if (privateKeyText != null) {
-                                                throw XmlPullParserException("Duplicate private key element")
+                                                throw KeyboxFormatException("Duplicate private key element")
                                             }
                                             privateKeyText = readElementText(parser)
                                         }
                                         "CertificateChain" -> {
                                             if (certificateChainSeen) {
-                                                throw XmlPullParserException("Duplicate certificate chain")
+                                                throw KeyboxFormatException("Duplicate certificate chain")
                                             }
                                             certificateChainOpen = true
                                             certificateChainSeen = true
                                         }
                                         "Certificate" -> {
                                             // readElementText consumes the end tag: the END_TAG check never sees it
-                                            if (certificateChainSeen) throw XmlPullParserException("Unexpected certificate element")
+                                            if (certificateChainSeen) throw KeyboxFormatException("Unexpected certificate element")
                                             readElementText(parser).takeIf { it.isNotBlank() }?.let(certTexts::add)
                                         }
-                                        else -> throw XmlPullParserException("Unexpected keybox entry")
+                                        else -> throw KeyboxFormatException("Unexpected keybox entry")
                                     }
                                 }
                                 5 -> {
                                     if (!certificateChainOpen || keyboxAlgorithm == null) {
-                                        throw XmlPullParserException("Unexpected certificate chain entry")
+                                        throw KeyboxFormatException("Unexpected certificate chain entry")
                                     }
                                     when (name) {
                                         "NumberOfCertificates" -> {
                                             if (expectedCertificateCount != null) {
-                                                throw XmlPullParserException("Duplicate certificate count")
+                                                throw KeyboxFormatException("Duplicate certificate count")
                                             }
                                             expectedCertificateCount = readElementText(parser).trim().toIntOrNull()
                                                 ?.takeIf { it >= 0 }
-                                                ?: throw XmlPullParserException("Invalid certificate count")
+                                                ?: throw KeyboxFormatException("Invalid certificate count")
                                         }
                                         "Certificate" ->
                                             readElementText(parser).takeIf { it.isNotBlank() }?.let(certTexts::add)
-                                        else -> throw XmlPullParserException("Unexpected certificate chain entry")
+                                        else -> throw KeyboxFormatException("Unexpected certificate chain entry")
                                     }
                                 }
-                                else -> throw XmlPullParserException("Unexpected keybox element")
+                                else -> throw KeyboxFormatException("Unexpected keybox element")
                             }
                         }
                     }
@@ -150,19 +153,19 @@ object KeyBoxUtils {
                     XmlPullParser.IGNORABLE_WHITESPACE,
                     XmlPullParser.CDSECT -> {
                         if (!parser.text.isNullOrBlank()) {
-                            throw XmlPullParserException("Unexpected text outside keybox entry")
+                            throw KeyboxFormatException("Unexpected text outside keybox entry")
                         }
                     }
                     XmlPullParser.END_TAG -> {
                         when (parser.name) {
                             "NumberOfKeyboxes" -> {
                                 if (parser.depth != 2 || expectedKeyboxCount == null) {
-                                    throw XmlPullParserException("Unexpected keybox count")
+                                    throw KeyboxFormatException("Unexpected keybox count")
                                 }
                             }
                             "NumberOfCertificates" -> {
                                 if (parser.depth != 5 || expectedCertificateCount == null) {
-                                    throw XmlPullParserException("Unexpected certificate count")
+                                    throw KeyboxFormatException("Unexpected certificate count")
                                 }
                             }
                             "Certificate" -> {
@@ -172,12 +175,12 @@ object KeyBoxUtils {
                                         (parser.depth == 5 && !certificateChainOpen) ||
                                         parser.depth !in 4..5
                                 ) {
-                                    throw XmlPullParserException("Unexpected certificate element")
+                                    throw KeyboxFormatException("Unexpected certificate element")
                                 }
                             }
                             "PrivateKey" -> {
                                 if (parser.depth != 4 || keyboxAlgorithm == null) {
-                                    throw XmlPullParserException("Unexpected private key element")
+                                    throw KeyboxFormatException("Unexpected private key element")
                                 }
                             }
                             "CertificateChain" -> {
@@ -185,7 +188,7 @@ object KeyBoxUtils {
                                     parser.depth != 4 || !certificateChainOpen ||
                                         expectedCertificateCount != null && expectedCertificateCount != certTexts.size
                                 ) {
-                                    throw XmlPullParserException("Incomplete certificate chain")
+                                    throw KeyboxFormatException("Incomplete certificate chain")
                                 }
                                 certificateChainOpen = false
                             }
@@ -194,7 +197,7 @@ object KeyBoxUtils {
                                     parser.depth != 3 || keyboxAlgorithm == null || !keyboxOpen ||
                                         privateKeyText == null || certTexts.isEmpty() || certificateChainOpen
                                 ) {
-                                    throw XmlPullParserException("Incomplete keybox entry")
+                                    throw KeyboxFormatException("Incomplete keybox entry")
                                 }
                                 val (algorithm, keybox) = storeKeybox(keyboxAlgorithm, privateKeyText, certTexts)
                                 candidate[algorithm] = keybox
@@ -208,7 +211,7 @@ object KeyBoxUtils {
                                 if (
                                     parser.depth != 2 || !keyboxOpen || keyboxAlgorithm != null || keyboxKeyCount == 0
                                 ) {
-                                    throw XmlPullParserException("Incomplete keybox")
+                                    throw KeyboxFormatException("Incomplete keybox")
                                 }
                                 keyboxOpen = false
                             }
@@ -217,11 +220,11 @@ object KeyBoxUtils {
                                     parser.depth != 1 || !rootSeen || keyboxOpen || keyboxAlgorithm != null ||
                                         expectedKeyboxCount != null && expectedKeyboxCount != keyboxBlockCount
                                 ) {
-                                    throw XmlPullParserException("Incomplete keybox document")
+                                    throw KeyboxFormatException("Incomplete keybox document")
                                 }
                                 rootClosed = true
                             }
-                            else -> throw XmlPullParserException("Unexpected keybox closing element")
+                            else -> throw KeyboxFormatException("Unexpected keybox closing element")
                         }
                     }
                 }
@@ -231,13 +234,16 @@ object KeyBoxUtils {
                 !rootSeen || !rootClosed || parser.depth != 0 || keyboxOpen || keyboxAlgorithm != null ||
                     keyCount == 0 || expectedKeyboxCount != null && expectedKeyboxCount != keyboxBlockCount
             ) {
-                throw XmlPullParserException("Incomplete keybox document")
+                throw KeyboxFormatException("Incomplete keybox document")
             }
             Collections.unmodifiableMap(LinkedHashMap(candidate))
         }
 
         val candidate = parsed.getOrElse {
-            Logger.e("Error loading keybox XML; previous snapshot retained (${it::class.java.simpleName})")
+            // only this parser's own reasons are named: other exception messages can quote keybox content
+            val reason = (it as? KeyboxFormatException)?.let { e -> "XmlPullParserException: ${e.reason}" }
+                ?: it::class.java.simpleName
+            Logger.e("Error loading keybox XML; previous snapshot retained ($reason)")
             return false
         }
         if (isCurrent != null && !isCurrent()) return false
@@ -263,7 +269,7 @@ object KeyBoxUtils {
                 XmlPullParser.IGNORABLE_WHITESPACE,
                 XmlPullParser.CDSECT -> parser.text?.let(sb::append)
                 XmlPullParser.END_DOCUMENT ->
-                    throw XmlPullParserException("Unexpected EOF while parsing keybox element")
+                    throw KeyboxFormatException("Unexpected EOF while parsing keybox element")
             }
             if (depth > 0) ev = parser.next()
         }
@@ -276,7 +282,7 @@ object KeyBoxUtils {
         certTexts: List<String>,
     ): Pair<String, KeyBox> {
         if (privateKeyText.isNullOrBlank() || certTexts.isEmpty()) {
-            throw XmlPullParserException("Keybox entry is missing key material")
+            throw KeyboxFormatException("Keybox entry is missing key material")
         }
         val keyPair = CertificateUtils.convertPemToKeyPair(CertificateUtils.parseKeyPair(privateKeyText).getOrThrow())
         val derived = keyPair.private.algorithm

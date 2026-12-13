@@ -143,8 +143,21 @@ class KeyBoxUtilsTest {
         assertFalse("keybox with a certificate after the chain loaded", KeyBoxUtils.readFromXml(keyboxXml(key, cert, stray)))
         assertTrue(
             "rejected for another reason: ${android.util.Log.lines}",
-            android.util.Log.lines.any { it.contains("previous snapshot retained (XmlPullParserException)") },
+            android.util.Log.lines.any {
+                it.contains("previous snapshot retained (XmlPullParserException: Unexpected certificate element)")
+            },
         )
+        KeyBoxUtils.readFromXml(null)
+    }
+
+    /** Only the parser's own fixed reasons are logged: a key the PEM parser rejects is named by class, never quoted. */
+    @Test
+    fun rejectedKeyMaterialIsNotLogged() {
+        val (_, cert) = keyMaterial("EC")
+        val key = "-----BEGIN EC PRIVATE KEY-----\nTOPSECRETKEYMATERIAL\n-----END EC PRIVATE KEY-----"
+        assertFalse("keybox with an unreadable key loaded", KeyBoxUtils.readFromXml(keyboxXml(key, cert)))
+        assertTrue("no rejection logged: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("previous snapshot retained (") })
+        assertFalse("key material logged: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("TOPSECRETKEYMATERIAL") })
         KeyBoxUtils.readFromXml(null)
     }
 }

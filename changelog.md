@@ -64,3 +64,7 @@
 ### Fork fixes after v3.1.0-314-e000995-release-ci11
 
 - Key count: the number of keys keystore2 reports for an app (KeyStore.size()) now includes the keys the module generated in software for it, as the alias list (KeyStore.aliases()) already did; before, the count left them out. A software key whose alias also names a real keystore2 key is counted twice.
+
+### Fork changes after v3.1.0-319-98d8f3f-release-ci12
+
+- Keybox: when `keybox.xml` is rejected, the log line now names the parser's reason (for example `XmlPullParserException: Incomplete certificate chain`) instead of only the exception class. Errors raised outside the keybox parser (PEM and certificate decoding) are still named by class only, so no keybox content reaches the log.
