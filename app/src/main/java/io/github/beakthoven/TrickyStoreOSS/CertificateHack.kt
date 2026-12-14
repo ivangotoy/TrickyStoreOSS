@@ -128,6 +128,13 @@ object CertificateHack {
         return certs.toTypedArray()
     }
 
+    // keystore2 appends the attestation chain (factory or remotely provisioned) to every attested leaf except one
+    // signed by the app's own attest key: that chain is the leaf alone. Re-signed under the keybox, such a leaf
+    // fails the app's check against its attest key, so it stays as keystore2 issued it. Decided from the chain
+    // itself, so it holds after a daemon restart.
+    fun isSignedByAttestKey(chain: Array<Certificate>): Boolean =
+        chain.size == 1 && (chain[0] as? X509Certificate)?.getExtensionValue(ATTESTATION_OID.id) != null
+
     fun hackCertificateChain(certificateChain: Array<Certificate>?, uid: Int): Array<Certificate> {
         if (certificateChain == null) throw UnsupportedOperationException("Certificate chain is null!")
         return try {

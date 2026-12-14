@@ -633,11 +633,15 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                 if (authorized != null && !authorized.allowed) return Skip
                 val response = reply.readTypedObject(KeyEntryResponse.CREATOR)
                 if (response != null) {
+                    val chain = CertificateUtils.run { response.getCertificateChain() }
+                    if (chain != null && CertificateHack.isSignedByAttestKey(chain)) {
+                        Logger.i("getKeyEntry: leaf signed by an attest key left unchanged uid=$callingUid")
+                        return Skip
+                    }
                     val cachedKey = authorized?.key
                     val presentationUid = cachedKey?.uid ?: callingUid
                     val cached = cachedKey?.let { SecurityLevelInterceptor.patchedResponses[it] }
                     if (cached != null) return createTypedObjectReply(cached)
-                    val chain = CertificateUtils.run { response.getCertificateChain() }
                     if (chain != null) {
                         val newChain = CertificateHack.hackCertificateChain(chain, presentationUid)
                         response.putCertificateChain(newChain).getOrThrow()
