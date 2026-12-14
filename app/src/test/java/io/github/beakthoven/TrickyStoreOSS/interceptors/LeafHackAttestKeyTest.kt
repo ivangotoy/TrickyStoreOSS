@@ -247,6 +247,29 @@ class LeafHackAttestKeyTest {
         assertTrue("getKeyEntry after a plain generateKey: hacked chain not served", getKeyEntry() is BinderInterceptor.OverrideReply)
     }
 
+    private fun assertReadUnchanged(after: String) {
+        assertSame("$after: getKeyEntry served a re-signed chain", BinderInterceptor.Skip, getKeyEntry())
+        assertSame(
+            "$after: getKeyEntry by key id served a re-signed chain",
+            BinderInterceptor.Skip,
+            getKeyEntry(KeyDescriptor().apply { domain = DOMAIN_KEY_ID; nspace = 77 }),
+        )
+    }
+
+    @Test
+    fun attestKeyLeafReplacingAHackedOneIsReadUnchanged() {
+        // the alias's plain key was read once, so its re-signed chain is cached
+        assertTrue("plain generateKey: leaf not hacked", generateKey(null) is BinderInterceptor.OverrideReply)
+        assertTrue("getKeyEntry: hacked chain not served", getKeyEntry() is BinderInterceptor.OverrideReply)
+        assertSame("generateKey: keystore2's chain not passed through", BinderInterceptor.Skip, generateKey("real-attest-key"))
+        assertReadUnchanged("generateKey with an attest key")
+
+        assertTrue("plain generateKey: leaf not hacked", generateKey(null) is BinderInterceptor.OverrideReply)
+        assertTrue("getKeyEntry: hacked chain not served", getKeyEntry() is BinderInterceptor.OverrideReply)
+        assertSame("importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey("real-attest-key"))
+        assertReadUnchanged("importKey with an attest key")
+    }
+
     @Test
     fun leafWithoutAnAttestKeyIsHacked() {
         assertTrue("plain generateKey: leaf not hacked", generateKey(null) is BinderInterceptor.OverrideReply)
