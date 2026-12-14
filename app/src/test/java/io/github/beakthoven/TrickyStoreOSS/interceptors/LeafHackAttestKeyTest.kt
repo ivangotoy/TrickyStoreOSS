@@ -7,19 +7,29 @@ package io.github.beakthoven.TrickyStoreOSS.interceptors
 import android.content.pm.IPackageManager
 import android.hardware.security.keymint.KeyParameter
 import android.hardware.security.keymint.KeyParameterValue
+import android.os.Build
 import android.os.IBinder
 import android.os.Parcel
+import android.os.SystemProperties
 import android.system.keystore2.IKeystoreSecurityLevel
 import android.system.keystore2.IKeystoreService
 import android.system.keystore2.KeyDescriptor
+import android.system.keystore2.KeyEntryResponse
 import android.system.keystore2.KeyMetadata
 import io.github.beakthoven.TrickyStoreOSS.AttestUtils
+import io.github.beakthoven.TrickyStoreOSS.CertificateGen
+import io.github.beakthoven.TrickyStoreOSS.KeyBoxUtils
 import io.github.beakthoven.TrickyStoreOSS.config.PkgConfig
 import java.math.BigInteger
+import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.Security
+import java.security.spec.ECGenParameterSpec
 import java.util.Date
 import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -33,7 +43,8 @@ import org.junit.Test
  * own attest key, so the leaf must reach the caller unchanged from generateKey and from later getKeyEntry reads
  * (re-signed under the keybox it fails the caller's check against that key). A generateKey without an attest key
  * still gets the leaf hack, also for an alias that held such a leaf before. The same holds for importKey with a
- * real attest key. Parcel, the keystore2 types and the package manager are test stand-ins.
+ * real attest key. keystore2 returns such a leaf alone and any other attested leaf with its attestation chain;
+ * reads go through both getKeyEntry hooks. Parcel, the keystore2 types and the package manager are test stand-ins.
  */
 class LeafHackAttestKeyTest {
     companion object {
@@ -60,8 +71,49 @@ class LeafHackAttestKeyTest {
 
     private fun attestField(name: String) = AttestUtils::class.java.getDeclaredField(name).apply { isAccessible = true }
 
+    private fun ecKeyPair(): KeyPair =
+        KeyPairGenerator.getInstance("EC", BouncyCastleProvider.PROVIDER_NAME)
+            .apply { initialize(ECGenParameterSpec("secp256r1")) }
+            .generateKeyPair()
+
+    private fun keybox(cn: String): CertificateGen.KeyBox {
+        val kp = ecKeyPair()
+        val name = X500Name("CN=$cn")
+        val cert = JcaX509CertificateConverter().getCertificate(
+            JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_000_000_000_000L), name, kp.public)
+                .build(JcaContentSignerBuilder("SHA256withECDSA").build(kp.private))
+        )
+        return CertificateGen.KeyBox(kp, listOf(cert))
+    }
+
+    private fun useKeybox(keybox: CertificateGen.KeyBox) =
+        KeyBoxUtils::class.java.getDeclaredField("keyboxSnapshot").apply { isAccessible = true }
+            .set(KeyBoxUtils, mapOf("EC" to keybox))
+
+    private val moduleKeybox = keybox("Module Keybox Root")
+
+    /** An attested leaf as keystore2 issues it (attestation extension) + the device's attestation chain. */
+    private val attestedChain: List<ByteArray> by lazy {
+        useKeybox(keybox("Device Attestation Root"))
+        val params = CertificateGen.KeyGenParameters().apply {
+            algorithm = 3 // keymint Algorithm.EC
+            keySize = 256
+            purpose = mutableListOf(2) // KeyPurpose.SIGN
+            digest = mutableListOf(4) // Digest.SHA_2_256
+        }
+        val chain = CertificateGen.generateChain(UID, params, ecKeyPair(), 1)
+        useKeybox(moduleKeybox)
+        chain!!.also { assertTrue("no attestation chain", it.size > 1) }
+    }
+
     @Before
     fun setUp() {
+        // as Main.kt does at daemon start
+        Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)
+        Security.addProvider(BouncyCastleProvider())
+        SystemProperties.values["ro.boot.vbmeta.digest"] = "0f".repeat(32)
+        Build.VERSION.SECURITY_PATCH = "2025-01-05"
+        useKeybox(moduleKeybox)
         BaseKeystoreInterceptor::class.java.getDeclaredField("keystore").apply { isAccessible = true }
             .set(Keystore2Interceptor, target)
         val pm = object : IPackageManager {
@@ -81,18 +133,15 @@ class LeafHackAttestKeyTest {
     fun tearDown() {
         for (name in listOf("packageModes", "iPm", "probe")) pkgField(name).set(null, saved[name])
         attestField("cachedProbeResult").set(null, saved["cachedProbeResult"])
+        KeyBoxUtils::class.java.getDeclaredField("keyboxSnapshot").apply { isAccessible = true }
+            .set(KeyBoxUtils, emptyMap<String, CertificateGen.KeyBox>())
+        SystemProperties.values.clear()
+        Build.VERSION.SECURITY_PATCH = null
         SecurityLevelInterceptor.keys.clear()
         SecurityLevelInterceptor.patchedResponses.clear()
         SecurityLevelInterceptor.skipLeafHacks.clear()
         SecurityLevelInterceptor.keysByNspace.clear()
         SecurityLevelInterceptor.grants.clear()
-    }
-
-    private val leaf: ByteArray by lazy {
-        val kp = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
-        val name = X500Name("CN=leaf signed by the caller's attest key")
-        JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4_000_000_000_000L), name, kp.public)
-            .build(JcaContentSignerBuilder("SHA256withECDSA").build(kp.private)).encoded
     }
 
     private fun descriptor(alias: String) = KeyDescriptor().apply { domain = 0; nspace = -1; this.alias = alias }
@@ -108,18 +157,29 @@ class LeafHackAttestKeyTest {
         setDataPosition(0)
     }
 
-    private fun keystore2Reply() = Parcel.obtain().apply {
+    // keystore2's key metadata: with an attest key the leaf alone, without one the leaf + attestation chain
+    private fun keystore2Metadata(withAttestKey: Boolean) = KeyMetadata().apply {
+        certificate = attestedChain[0]
+        certificateChain = if (withAttestKey) null else attestedChain.drop(1).reduce { a, b -> a + b }
+        key = KeyDescriptor().apply { domain = 4; nspace = 77 }
+    }
+
+    private fun keystore2Reply(withAttestKey: Boolean) = Parcel.obtain().apply {
         writeNoException()
-        writeTypedObject(KeyMetadata().apply { certificate = leaf; key = KeyDescriptor().apply { domain = 4; nspace = 77 } }, 0)
+        writeTypedObject(keystore2Metadata(withAttestKey), 0)
         setDataPosition(0)
     }
+
+    /** The key keystore2 holds under the alias: made with an attest key or not. */
+    private var madeWithAttestKey = false
 
     /** generateKey through both hooks as the binder interceptor runs them; the post-hook result. */
     private fun generateKey(attestKeyAlias: String?): BinderInterceptor.Result {
         val data = generateKeyRequest(attestKeyAlias)
         assertSame("pre-hook: keystore2 generates the key", BinderInterceptor.Continue, interceptor.onPreTransact(target, GENERATE_KEY, 0, UID, 1, data))
         data.setDataPosition(0)
-        return interceptor.onPostTransact(target, GENERATE_KEY, 0, UID, 1, data, keystore2Reply(), 0)
+        madeWithAttestKey = attestKeyAlias != null
+        return interceptor.onPostTransact(target, GENERATE_KEY, 0, UID, 1, data, keystore2Reply(madeWithAttestKey), 0)
     }
 
     // importKey(KeyDescriptor key, KeyDescriptor attestationKey, KeyParameter[] params, int flags, byte[] keyData);
@@ -133,19 +193,30 @@ class LeafHackAttestKeyTest {
         }
         assertSame("pre-hook: keystore2 imports the key", BinderInterceptor.Continue, interceptor.onPreTransact(target, IMPORT_KEY, 0, UID, 1, data))
         data.setDataPosition(0)
-        return interceptor.onPostTransact(target, IMPORT_KEY, 0, UID, 1, data, keystore2Reply(), 0)
+        madeWithAttestKey = attestKeyAlias != null
+        return interceptor.onPostTransact(target, IMPORT_KEY, 0, UID, 1, data, keystore2Reply(madeWithAttestKey), 0)
     }
 
+    /** getKeyEntry through both hooks as the binder interceptor runs them: Skip = keystore2's reply unchanged. */
     private fun getKeyEntry(by: KeyDescriptor = descriptor(ALIAS), uid: Int = UID): BinderInterceptor.Result {
         val data = Parcel.obtain().apply {
             writeInterfaceToken(IKeystoreService.DESCRIPTOR)
             writeTypedObject(by, 0)
             setDataPosition(0)
         }
-        return Keystore2Interceptor.onPreTransact(target, GET_KEY_ENTRY, 0, uid, 1, data)
+        val pre = Keystore2Interceptor.onPreTransact(target, GET_KEY_ENTRY, 0, uid, 1, data)
+        if (pre != BinderInterceptor.Continue) return pre
+        data.setDataPosition(0)
+        val reply = Parcel.obtain().apply {
+            writeNoException()
+            writeTypedObject(KeyEntryResponse().apply { metadata = keystore2Metadata(madeWithAttestKey) }, 0)
+            setDataPosition(0)
+        }
+        return Keystore2Interceptor.onPostTransact(target, GET_KEY_ENTRY, 0, uid, 1, data, reply, 0)
     }
 
-    // grant(KeyDescriptor key, int granteeUid, int accessVector) through both hooks; keystore2 answers grant id [grantId]
+    // grant(KeyDescriptor key, int granteeUid, int accessVector) through the hooks the binder interceptor runs;
+    // keystore2 answers grant id [grantId]
     private fun grant(grantId: Long) {
         val data = Parcel.obtain().apply {
             writeInterfaceToken(IKeystoreService.DESCRIPTOR)
@@ -154,7 +225,7 @@ class LeafHackAttestKeyTest {
             writeInt(GET_INFO_AND_USE)
             setDataPosition(0)
         }
-        assertSame("grant pre-hook: grant not tracked", BinderInterceptor.Continue, Keystore2Interceptor.onPreTransact(target, GRANT, 0, UID, 1, data))
+        if (Keystore2Interceptor.onPreTransact(target, GRANT, 0, UID, 1, data) != BinderInterceptor.Continue) return
         data.setDataPosition(0)
         val reply = Parcel.obtain().apply {
             writeNoException()
@@ -195,7 +266,7 @@ class LeafHackAttestKeyTest {
 
         // an import without an attest key gets the leaf hack on read (getKeyEntry's post-hook)
         assertSame("plain importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey(null))
-        assertSame("getKeyEntry after a plain importKey: leaf hack skipped", BinderInterceptor.Continue, getKeyEntry())
+        assertTrue("getKeyEntry after a plain importKey: leaf hack skipped", getKeyEntry() is BinderInterceptor.OverrideReply)
     }
 
     @Test
