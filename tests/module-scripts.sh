@@ -152,6 +152,20 @@ grep -qx 'com.example.synthetic' "$TMP/keep/root/data/adb/tricky_store/target.tx
 [ "$(stat -c %a "$TMP/keep/root/data/adb/tricky_store/keybox.xml")" = 600 ] || fail "upgrade left keybox.xml readable"
 [ "$(stat -c %a "$TMP/keep/root/data/adb/tricky_store/security_patch.txt")" = 600 ] || fail "upgrade left security_patch.txt readable"
 
+# --- customize.sh: notice while the active keybox is the bundled sample ---
+sample_notice='The active keybox is the bundled AOSP software sample'
+grep -q "$sample_notice" "$TMP/fresh/log" || fail "fresh install with the sample keybox printed no notice"
+[ ! -e "$TMP/fresh/modpath/.keybox-sample" ] || fail "sample keybox copy left in the module dir"
+if grep -q "$sample_notice" "$TMP/keep/log"; then fail "upgrade with a user keybox printed the sample notice"; fi
+mkdir -p "$TMP/sample/root/data/adb/tricky_store"
+cp "$MODULE/keybox.xml" "$TMP/sample/root/data/adb/tricky_store/keybox.xml"
+status=$(run_customize sample)
+[ "$status" -eq 0 ] || { case_log sample; fail "upgrade with the sample keybox failed"; }
+grep -q "$sample_notice" "$TMP/sample/log" || fail "upgrade with the sample keybox printed no notice"
+grep -q 'Put your own keybox at .*/data/adb/tricky_store/keybox.xml' "$TMP/sample/log" || fail "sample notice does not name the keybox path"
+if grep -q 'Adding AOSP software keybox' "$TMP/sample/log"; then fail "upgrade replaced the existing keybox"; fi
+[ ! -e "$TMP/sample/modpath/.keybox-sample" ] || fail "sample keybox copy left in the module dir"
+
 # --- customize.sh: conflicting modules are flagged for removal ---
 mkdir -p "$TMP/conflict/root/data/adb/modules/teesim" "$TMP/conflict/root/data/adb/modules/oh_my_keymint"
 echo 'name=Synthetic TEE module' > "$TMP/conflict/root/data/adb/modules/teesim/module.prop"
@@ -264,4 +278,4 @@ status=$(run_update_binary ub-ok 20400)
 [ "$status" -eq 0 ] || fail "update-binary with Magisk 20400 failed"
 grep -q "install_module zip=$TMP/ub-ok/synthetic.zip" "$TMP/ub-ok/log" || fail "install_module not called with the zip"
 
-echo 'PASS: customize refusals/fresh/x64/upgrade/conflicts/apk/missing payloads/config modes, daemon classpath, post-fs-data, update-binary'
+echo 'PASS: customize refusals/fresh/x64/upgrade/sample keybox notice/conflicts/apk/missing payloads/config modes, daemon classpath, post-fs-data, update-binary'

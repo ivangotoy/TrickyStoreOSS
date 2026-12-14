@@ -96,6 +96,14 @@ if [ ! -f "$CONFIG_DIR/target.txt" ]; then
   install_file "target.txt" "$CONFIG_DIR"
 fi
 
+# Say so on every install while the active keybox is still the bundled sample (a software root, no hardware keybox)
+if unzip -qqjo "$ZIPFILE" "keybox.xml" -d "$MODPATH/.keybox-sample" 2>/dev/null &&
+  cmp -s "$MODPATH/.keybox-sample/keybox.xml" "$CONFIG_DIR/keybox.xml"; then
+  ui_print "! The active keybox is the bundled AOSP software sample, not a hardware keybox"
+  ui_print "! Put your own keybox at $CONFIG_DIR/keybox.xml"
+fi
+rm -rf "$MODPATH/.keybox-sample"
+
 # Config holds the keybox private key: root-only directory and files
 chmod 0700 "$CONFIG_DIR"
 for file in keybox.xml target.txt security_patch.txt boot_key hbk tee_status; do

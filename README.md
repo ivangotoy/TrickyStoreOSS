@@ -71,7 +71,7 @@ All config files take effect immediately — no reboot needed after step 1.
 </AndroidAttestation>
 ```
 
-Without a keybox of your own, the installer places the public AOSP software-attestation sample keybox there. It is a software sample, not a hardware keybox, and the intermediate certificate of its EC chain expired on 2026-01-08; the daemon logs a warning for every expired certificate of a loaded keybox. It also warns when a private key does not match the first certificate of its chain, or when a certificate is not signed by the next one in the chain; such a keybox still loads, but the chains built from it fail verification. The load line names the algorithms that loaded (for example `Successfully updated 2 keyboxes (EC, RSA)`). When a keybox is rejected, the previous one stays loaded and the log line names the reason.
+Without a keybox of your own, the installer places the public AOSP software-attestation sample keybox there. It is a software sample, not a hardware keybox, and the intermediate certificate of its EC chain expired on 2026-01-08. While that sample is the active keybox, every install or update of the module prints a notice saying so in the install log. The daemon logs a warning for every expired certificate of a loaded keybox. It also warns when a private key does not match the first certificate of its chain, or when a certificate is not signed by the next one in the chain; such a keybox still loads, but the chains built from it fail verification. The load line names the algorithms that loaded (for example `Successfully updated 2 keyboxes (EC, RSA)`). When a keybox is rejected, the previous one stays loaded and the log line names the reason.
 
 ### `target.txt` — mode selection
 

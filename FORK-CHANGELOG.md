@@ -60,3 +60,4 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 ## Fork changes after v3.1.0-353-36355d1-release-ci20
 
 - Keybox: a loaded keybox is now checked for a private key that does not belong to the first certificate of its chain (`Keybox EC private key does not match certificate 1`) and for a certificate that is not signed by the next one (`Keybox EC certificate 1 is not signed by certificate 2`); each is reported with a warning and the keybox still loads, as before. The load line now names the algorithms that loaded, for example `Successfully updated 2 keyboxes (EC, RSA)`.
+- Installer: every install or update now prints a notice while the active `keybox.xml` is still the bundled AOSP software sample (`! The active keybox is the bundled AOSP software sample, not a hardware keybox`, followed by the path to put your own keybox at); before, only the first install mentioned the sample. The installer never changes an existing keybox.
