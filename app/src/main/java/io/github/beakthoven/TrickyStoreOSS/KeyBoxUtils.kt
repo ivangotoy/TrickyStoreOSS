@@ -9,6 +9,9 @@ import android.security.keystore.KeyProperties
 import io.github.beakthoven.TrickyStoreOSS.CertificateGen.KeyBox
 import io.github.beakthoven.TrickyStoreOSS.logging.Logger
 import java.io.StringReader
+import java.security.KeyPair
+import java.security.Signature
+import java.security.cert.Certificate
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Collections
@@ -258,7 +261,7 @@ object KeyBoxUtils {
             keyboxSnapshot = previous
             return false
         }
-        Logger.i("Successfully updated ${candidate.size} keyboxes")
+        Logger.i("Successfully updated ${candidate.size} keyboxes (${candidate.keys.joinToString()})")
         return true
     }
 
@@ -318,6 +321,39 @@ object KeyBoxUtils {
                 Logger.w("Keybox $algorithmName certificate ${index + 1} of ${certs.size} expired on ${expiryFormat(notAfter)}")
             }
         }
+        // warnings only: a keybox whose key or chain does not fit together still loads, but every chain the module
+        // builds from it fails the app's verification
+        if (!keyMatchesCertificate(algorithmName, keyPair, certs[0])) {
+            Logger.w("Keybox $algorithmName private key does not match certificate 1")
+        }
+        for (index in 0 until certs.size - 1) {
+            if (runCatching { certs[index].verify(certs[index + 1].publicKey) }.isFailure) {
+                Logger.w("Keybox $algorithmName certificate ${index + 1} is not signed by certificate ${index + 2}")
+            }
+        }
         return algorithmName to KeyBox(keyPair, Collections.unmodifiableList(certs))
+    }
+
+    /** Whether [certificate] holds the public key of [keyPair]: a signature by the private key verifies under it. */
+    private fun keyMatchesCertificate(algorithm: String, keyPair: KeyPair, certificate: Certificate): Boolean {
+        val signatureAlgorithm =
+            when (algorithm) {
+                KeyProperties.KEY_ALGORITHM_EC -> "SHA256withECDSA"
+                KeyProperties.KEY_ALGORITHM_RSA -> "SHA256withRSA"
+                else -> return true
+            }
+        val probe = "keybox key check".toByteArray()
+        return runCatching {
+            val signature = Signature.getInstance(signatureAlgorithm).run {
+                initSign(keyPair.private)
+                update(probe)
+                sign()
+            }
+            Signature.getInstance(signatureAlgorithm).run {
+                initVerify(certificate.publicKey)
+                update(probe)
+                verify(signature)
+            }
+        }.getOrDefault(false)
     }
 }

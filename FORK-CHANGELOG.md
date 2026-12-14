@@ -56,3 +56,7 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 ## Fork fixes after v3.1.0-348-b2d1f44-release-ci18
 
 - Leaf hack: a key an app generated or imported with its own attest key now keeps keystore2's certificate after a daemon restart too (and so after every reboot); before, the daemon remembered such keys only while it ran, and reads after a restart had the leaf re-signed under the keybox again. Reads (getKeyEntry by alias, by key id, or by an app the key was granted to) now tell such a key from keystore2's reply itself: keystore2 returns a leaf signed by an attest key without an attestation chain, so a chain of one certificate carrying the attestation extension is left unchanged. Leaves keystore2 returns with an attestation chain still get the leaf hack.
+
+## Fork changes after v3.1.0-353-36355d1-release-ci20
+
+- Keybox: a loaded keybox is now checked for a private key that does not belong to the first certificate of its chain (`Keybox EC private key does not match certificate 1`) and for a certificate that is not signed by the next one (`Keybox EC certificate 1 is not signed by certificate 2`); each is reported with a warning and the keybox still loads, as before. The load line now names the algorithms that loaded, for example `Successfully updated 2 keyboxes (EC, RSA)`.

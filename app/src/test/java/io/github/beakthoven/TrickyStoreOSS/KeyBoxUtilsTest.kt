@@ -23,7 +23,11 @@ import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
 
-/** F38 (6261aed): the keybox algorithm attribute is compared with the normalized key algorithm. */
+/**
+ * F38 (6261aed): the keybox algorithm attribute is compared with the normalized key algorithm. A loaded keybox is
+ * also checked for a private key that does not match its first certificate and for a certificate not signed by the
+ * next one (warnings only).
+ */
 class KeyBoxUtilsTest {
     companion object {
         private const val WARNING = "Keybox algorithm attribute disagrees with parsed key"
@@ -171,6 +175,63 @@ class KeyBoxUtilsTest {
             "no expiry warning: ${android.util.Log.lines}",
             android.util.Log.lines.any { it.contains("Keybox EC certificate 1 of 1 expired on 2023-11-14 22:13:20 UTC") },
         )
+    }
+
+    private fun storeChain(attribute: String, key: String, certs: List<String>): Pair<*, *> {
+        val m = KeyBoxUtils::class.java.getDeclaredMethod("storeKeybox", String::class.java, String::class.java, List::class.java)
+        m.isAccessible = true
+        return try {
+            m.invoke(KeyBoxUtils, attribute, key, certs) as Pair<*, *>
+        } catch (e: InvocationTargetException) {
+            throw e.cause ?: e
+        }
+    }
+
+    private fun consistencyWarnings() =
+        android.util.Log.lines.filter { it.contains("does not match certificate") || it.contains("is not signed by certificate") }
+
+    /** A private key that is not the key of the first certificate loads, with a warning naming the keybox. */
+    @Test
+    fun keyNotMatchingTheLeafWarnsAndStillLoads() {
+        for ((attribute, algorithm) in listOf("ecdsa" to "EC", "rsa" to "RSA")) {
+            android.util.Log.lines.clear()
+            val (key, _) = keyMaterial(algorithm)
+            val (_, otherCert) = keyMaterial(algorithm)
+            val (loaded, _) = store(attribute, key, otherCert)
+            assertEquals(algorithm, loaded)
+            assertTrue(
+                "$algorithm: no key mismatch warning: ${android.util.Log.lines}",
+                android.util.Log.lines.any { it.startsWith("5 ") && it.contains("Keybox $algorithm private key does not match certificate 1") },
+            )
+        }
+    }
+
+    /** A chain whose certificate is not signed by the next one loads, with a warning naming both positions. */
+    @Test
+    fun brokenChainLinkWarnsAndStillLoads() {
+        val (key, cert) = keyMaterial("EC")
+        val (_, unrelated) = keyMaterial("EC")
+        val (loaded, keybox) = storeChain("ecdsa", key, listOf(cert, unrelated))
+        assertEquals("EC", loaded)
+        assertEquals(2, (keybox as CertificateGen.KeyBox).certificates.size)
+        assertTrue(
+            "no chain link warning: ${android.util.Log.lines}",
+            android.util.Log.lines.any { it.startsWith("5 ") && it.contains("Keybox EC certificate 1 is not signed by certificate 2") },
+        )
+        assertFalse("key mismatch reported for a matching key: ${android.util.Log.lines}", android.util.Log.lines.any { it.contains("does not match") })
+    }
+
+    /** A consistent keybox (here the one the module ships) raises neither warning and the loaded algorithms are named. */
+    @Test
+    fun shippedKeyboxIsConsistent() {
+        val file = listOf(java.io.File("../module/keybox.xml"), java.io.File("module/keybox.xml")).first { it.exists() }
+        assertTrue("shipped keybox not loaded: ${android.util.Log.lines}", KeyBoxUtils.readFromXml(file.readText()))
+        assertEquals("consistency warnings for the shipped keybox", emptyList<String>(), consistencyWarnings())
+        assertTrue(
+            "loaded algorithms not named: ${android.util.Log.lines}",
+            android.util.Log.lines.any { it.contains("Successfully updated 2 keyboxes (EC, RSA)") },
+        )
+        KeyBoxUtils.readFromXml(null)
     }
 
     @Test
