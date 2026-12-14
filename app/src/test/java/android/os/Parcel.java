@@ -160,6 +160,23 @@ public final class Parcel {
         return readInt() != 0 ? creator.createFromParcel(this) : null;
     }
 
+    public <T extends Parcelable> void writeTypedArray(T[] values, int flags) {
+        if (values == null) {
+            writeInt(-1);
+            return;
+        }
+        writeInt(values.length);
+        for (T value : values) writeTypedObject(value, flags);
+    }
+
+    public <T> T[] createTypedArray(Parcelable.Creator<T> creator) {
+        int n = readInt();
+        if (n < 0) return null;
+        T[] values = creator.newArray(n);
+        for (int i = 0; i < n; i++) values[i] = readTypedObject(creator);
+        return values;
+    }
+
     public void writeNoException() {
         writeInt(0);
     }

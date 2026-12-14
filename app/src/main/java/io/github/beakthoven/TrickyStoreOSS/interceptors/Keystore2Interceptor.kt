@@ -399,8 +399,9 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                                 Logger.d("Found generated response for uid=$callingUid alias=$aliasLabel")
                                 safeTypedObjectReply(response, "skipLeafHack")
                             } else {
+                                // a real key whose leaf stays unhacked: keystore2's reply goes back unchanged
                                 Logger.d("No generated response found for uid=$callingUid alias=$aliasLabel")
-                                Continue
+                                Skip
                             }
                         } else {
                             val patched = SecurityLevelInterceptor.resolvePatchedResponse(callingUid, descriptor)

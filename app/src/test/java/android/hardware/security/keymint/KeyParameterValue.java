@@ -4,9 +4,10 @@
 
 package android.hardware.security.keymint;
 
-/** Test-only stand-in for the hidden union: the arms the module builds; only the blob arm is readable. */
+/** Test-only stand-in for the hidden union: the arms the module builds; only the blob and boolean arms are readable. */
 public final class KeyParameterValue {
     private byte[] blob;
+    private boolean bool;
 
     public static KeyParameterValue blob(byte[] value) {
         KeyParameterValue v = new KeyParameterValue();
@@ -31,7 +32,9 @@ public final class KeyParameterValue {
     }
 
     public static KeyParameterValue boolValue(boolean value) {
-        return new KeyParameterValue();
+        KeyParameterValue v = new KeyParameterValue();
+        v.bool = value;
+        return v;
     }
 
     public static KeyParameterValue integer(int value) {
@@ -44,5 +47,9 @@ public final class KeyParameterValue {
 
     public byte[] getBlob() {
         return blob;
+    }
+
+    public boolean getBoolValue() {
+        return bool;
     }
 }

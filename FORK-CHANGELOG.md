@@ -47,3 +47,7 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 - Supervisor: when `service.sh` gives up restarting the daemon (restart limit or failure budget reached), the module's description in the root manager now starts with `Daemon stopped by the supervisor (see logcat -s TrickyStoreOSS).`; before, a stopped daemon was visible only in the log. The supervisor takes the note off when it starts again.
 - CI: every push to `main` now runs the shell tests (`tests/run.sh`) as an unprivileged user, without any secret; the release's own `update.json` commit does not start it. The JVM unit tests stay in the release build.
 - Build: the Gradle wrapper now checks the downloaded distribution against Gradle's published SHA-256 (`distributionSha256Sum`), and Gradle checks every dependency and plugin it downloads against the SHA-256 values in `gradle/verification-metadata.xml`; a file that differs stops the build.
+
+## Fork changes after v3.1.0-342-0da782c-release-ci14
+
+- Leaf hack: a key an app generates with its own attest key (a real keystore2 key) now keeps the certificate keystore2 issued for it; the leaf hack no longer re-signs that leaf under the keybox, in the generateKey reply and in later reads of the key (getKeyEntry), so the app's check of the leaf against its attest key succeeds. A later key under the same alias generated without an attest key gets the leaf hack again. The daemon keeps this in memory only: after a daemon restart, reads of such a key get the leaf hack again.

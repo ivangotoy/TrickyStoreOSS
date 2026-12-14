@@ -612,6 +612,17 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                         Logger.e("Unable to drop forged state replaced by a real key uid=$callingUid alias=${keyDescriptor.alias}")
                     }
                 }
+                // keystore2 signed the leaf with the caller's own attest key: a leaf re-signed under the keybox fails
+                // the caller's check against that key, so keystore2's chain goes back unchanged, and getKeyEntry
+                // skips the leaf hack for this alias too
+                if (data.readTypedObject(KeyDescriptor.CREATOR) != null) {
+                    val key = Key(callingUid, keyDescriptor.alias)
+                    cleanupOnlyKeygens.remove(key)
+                    patchedResponses.remove(key)
+                    skipLeafHacks[key] = true
+                    Logger.i("Left generateKey chain signed by a real attest key unchanged uid=$callingUid alias=${keyDescriptor.alias}")
+                    return@runCatching null
+                }
                 // passed through only for the cleanup above: leave the real reply untouched
                 if (cleanupOnlyKeygens.remove(Key(callingUid, keyDescriptor.alias))) return@runCatching null
                 val metadata = reply.readTypedObject(KeyMetadata.CREATOR) ?: return@runCatching null
