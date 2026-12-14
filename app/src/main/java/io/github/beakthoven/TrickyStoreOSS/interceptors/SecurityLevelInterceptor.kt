@@ -187,7 +187,10 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
             return patchedResponses[resolved.key]
         }
 
-        @Keep fun isPatchedKey(key: Key): Boolean = keys.containsKey(key) || patchedResponses.containsKey(key)
+        // a key whose leaf stays unhacked counts too: its grants must be tracked so grantee reads skip the hack
+        @Keep
+        fun isPatchedKey(key: Key): Boolean =
+            keys.containsKey(key) || patchedResponses.containsKey(key) || skipLeafHacks[key] == true
 
         @Keep
         fun shouldSkipLeafHackFor(uid: Int, descriptor: KeyDescriptor): Boolean {
@@ -614,12 +617,14 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 }
                 // keystore2 signed the leaf with the caller's own attest key: a leaf re-signed under the keybox fails
                 // the caller's check against that key, so keystore2's chain goes back unchanged, and getKeyEntry
-                // skips the leaf hack for this alias too
+                // skips the leaf hack for this alias too (also by key id and through grants)
                 if (data.readTypedObject(KeyDescriptor.CREATOR) != null) {
                     val key = Key(callingUid, keyDescriptor.alias)
                     cleanupOnlyKeygens.remove(key)
                     patchedResponses.remove(key)
                     skipLeafHacks[key] = true
+                    keysByNspace.values.removeIf { it == key }
+                    reply.readTypedObject(KeyMetadata.CREATOR)?.key?.nspace?.takeIf { it != 0L }?.let { keysByNspace[it] = key }
                     Logger.i("Left generateKey chain signed by a real attest key unchanged uid=$callingUid alias=${keyDescriptor.alias}")
                     return@runCatching null
                 }
