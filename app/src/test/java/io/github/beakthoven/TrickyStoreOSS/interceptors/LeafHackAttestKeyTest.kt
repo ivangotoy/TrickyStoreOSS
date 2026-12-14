@@ -133,8 +133,7 @@ class LeafHackAttestKeyTest {
         }
         assertSame("pre-hook: keystore2 imports the key", BinderInterceptor.Continue, interceptor.onPreTransact(target, IMPORT_KEY, 0, UID, 1, data))
         data.setDataPosition(0)
-        val reply = Parcel.obtain().apply { writeNoException(); setDataPosition(0) }
-        return interceptor.onPostTransact(target, IMPORT_KEY, 0, UID, 1, data, reply, 0)
+        return interceptor.onPostTransact(target, IMPORT_KEY, 0, UID, 1, data, keystore2Reply(), 0)
     }
 
     private fun getKeyEntry(by: KeyDescriptor = descriptor(ALIAS), uid: Int = UID): BinderInterceptor.Result {
@@ -188,6 +187,11 @@ class LeafHackAttestKeyTest {
     fun keyImportedWithARealAttestKeyIsReadUnchanged() {
         assertSame("importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey("real-attest-key"))
         assertSame("getKeyEntry: keystore2's chain not passed through", BinderInterceptor.Skip, getKeyEntry())
+        assertSame(
+            "getKeyEntry by key id: keystore2's chain not passed through",
+            BinderInterceptor.Skip,
+            getKeyEntry(KeyDescriptor().apply { domain = DOMAIN_KEY_ID; nspace = 77 }),
+        )
 
         // an import without an attest key gets the leaf hack on read (getKeyEntry's post-hook)
         assertSame("plain importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey(null))

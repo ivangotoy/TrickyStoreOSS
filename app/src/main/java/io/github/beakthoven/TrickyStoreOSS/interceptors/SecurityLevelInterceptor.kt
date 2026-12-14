@@ -668,9 +668,11 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 )
                 cleanupKey(callingUid, keyDescriptor.alias)
                 // importKey(key, attestationKey, ...): keystore2 signed the imported key's leaf with the caller's own
-                // attest key, so getKeyEntry skips the leaf hack for it, as after such a generateKey
+                // attest key, so getKeyEntry skips the leaf hack for it (also by key id), as after such a generateKey
                 if (code == importKeyTransaction && data.readTypedObject(KeyDescriptor.CREATOR) != null) {
-                    skipLeafHacks[Key(callingUid, keyDescriptor.alias)] = true
+                    val key = Key(callingUid, keyDescriptor.alias)
+                    skipLeafHacks[key] = true
+                    reply.readTypedObject(KeyMetadata.CREATOR)?.key?.nspace?.takeIf { it != 0L }?.let { keysByNspace[it] = key }
                 }
             }
             raw.onFailure { Logger.e("parse importKey request", it) }
