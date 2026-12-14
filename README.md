@@ -77,6 +77,8 @@ Without a keybox of your own, the installer places the public AOSP software-atte
 
 Tricky Store OSS supports two modes: **leaf certificate hacking** and **certificate generation**. On TEE-broken devices, leaf hacking won't work since the leaf certificate can't be retrieved from TEE. The module picks the right mode automatically per device.
 
+Leaf hacking leaves a key alone when the app generated or imported it with an attest key of its own from the real keystore: that leaf is signed by the app's attest key, not by the keybox, so the app gets keystore2's certificate unchanged. The daemon keeps track of such keys only while it runs; after a daemon restart, reads of them get the leaf hack again.
+
 Override per package with a suffix:
 
 | Suffix | Behavior |
