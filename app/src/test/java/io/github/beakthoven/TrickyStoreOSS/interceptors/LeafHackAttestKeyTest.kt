@@ -32,14 +32,15 @@ import org.junit.Test
  * Leaf-hack mode, generateKey with a real (keystore2) attest key: keystore2 signs the new leaf with the caller's
  * own attest key, so the leaf must reach the caller unchanged from generateKey and from later getKeyEntry reads
  * (re-signed under the keybox it fails the caller's check against that key). A generateKey without an attest key
- * still gets the leaf hack, also for an alias that held such a leaf before. Parcel, the keystore2 types and the
- * package manager are test stand-ins.
+ * still gets the leaf hack, also for an alias that held such a leaf before. The same holds for importKey with a
+ * real attest key. Parcel, the keystore2 types and the package manager are test stand-ins.
  */
 class LeafHackAttestKeyTest {
     companion object {
         private const val UID = 10123
         private const val PKG = "com.example.attest"
-        private const val GENERATE_KEY = 2 // IKeystoreSecurityLevel AIDL transaction code (stand-in)
+        private const val GENERATE_KEY = 2 // IKeystoreSecurityLevel AIDL transaction codes (stand-in)
+        private const val IMPORT_KEY = 3
         private const val GET_KEY_ENTRY = 2 // IKeystoreService AIDL transaction code (stand-in)
         private const val NO_AUTH_REQUIRED = 1879048695 // android.hardware.security.keymint.Tag (stub is compile-only)
         private const val ALIAS = "leaf"
@@ -115,6 +116,21 @@ class LeafHackAttestKeyTest {
         return interceptor.onPostTransact(target, GENERATE_KEY, 0, UID, 1, data, keystore2Reply(), 0)
     }
 
+    // importKey(KeyDescriptor key, KeyDescriptor attestationKey, KeyParameter[] params, int flags, byte[] keyData);
+    // the hooks read the two descriptors
+    private fun importKey(attestKeyAlias: String?): BinderInterceptor.Result {
+        val data = Parcel.obtain().apply {
+            writeInterfaceToken(IKeystoreSecurityLevel.DESCRIPTOR)
+            writeTypedObject(descriptor(ALIAS), 0)
+            writeTypedObject(attestKeyAlias?.let(::descriptor), 0)
+            setDataPosition(0)
+        }
+        assertSame("pre-hook: keystore2 imports the key", BinderInterceptor.Continue, interceptor.onPreTransact(target, IMPORT_KEY, 0, UID, 1, data))
+        data.setDataPosition(0)
+        val reply = Parcel.obtain().apply { writeNoException(); setDataPosition(0) }
+        return interceptor.onPostTransact(target, IMPORT_KEY, 0, UID, 1, data, reply, 0)
+    }
+
     private fun getKeyEntry(): BinderInterceptor.Result {
         val data = Parcel.obtain().apply {
             writeInterfaceToken(IKeystoreService.DESCRIPTOR)
@@ -141,5 +157,15 @@ class LeafHackAttestKeyTest {
         assertTrue("plain generateKey: leaf not hacked", generateKey(null) is BinderInterceptor.OverrideReply)
         assertTrue("re-signed chain not cached", SecurityLevelInterceptor.patchedResponses.containsKey(SecurityLevelInterceptor.Key(UID, ALIAS)))
         assertTrue("getKeyEntry: hacked chain not served", getKeyEntry() is BinderInterceptor.OverrideReply)
+    }
+
+    @Test
+    fun keyImportedWithARealAttestKeyIsReadUnchanged() {
+        assertSame("importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey("real-attest-key"))
+        assertSame("getKeyEntry: keystore2's chain not passed through", BinderInterceptor.Skip, getKeyEntry())
+
+        // an import without an attest key gets the leaf hack on read (getKeyEntry's post-hook)
+        assertSame("plain importKey: post-hook changed keystore2's reply", BinderInterceptor.Skip, importKey(null))
+        assertSame("getKeyEntry after a plain importKey: leaf hack skipped", BinderInterceptor.Continue, getKeyEntry())
     }
 }
