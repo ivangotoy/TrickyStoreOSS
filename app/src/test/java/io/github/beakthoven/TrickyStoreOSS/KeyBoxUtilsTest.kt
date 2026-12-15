@@ -267,18 +267,29 @@ class KeyBoxUtilsTest {
     /**
      * The key and chain checks pin BouncyCastle, as the chain builder does: a provider ahead of it in the default
      * order (the platform providers on a phone) that serves the same signature names must not make a consistent
-     * keybox warn. The provider put first here fails every verification.
+     * keybox warn. The provider put first here fails every verification. The chain is made here, not read from the
+     * shipped keybox: the JDK X.509 factory hands back one cached certificate object per encoding, which also keeps
+     * the result of its last verify, so a certificate another test already verified would not reach the provider.
      */
     @Test
     fun consistentKeyboxDoesNotWarnWhenAnotherProviderComesFirst() {
-        val file = listOf(java.io.File("../module/keybox.xml"), java.io.File("module/keybox.xml")).first { it.exists() }
+        fun ecKeyPair() = KeyPairGenerator.getInstance("EC", BouncyCastleProvider.PROVIDER_NAME).apply { initialize(256) }.generateKeyPair()
+        val root = ecKeyPair()
+        val leaf = ecKeyPair()
+        val rootName = X500Name("CN=test root ${System.nanoTime()}")
+        fun certificate(subject: X500Name, subjectKey: java.security.PublicKey) =
+            JcaX509CertificateConverter().getCertificate(
+                JcaX509v3CertificateBuilder(rootName, BigInteger.valueOf(System.nanoTime()), Date(0), Date(4_000_000_000_000L), subject, subjectKey)
+                    .build(JcaContentSignerBuilder("SHA256withECDSA").setProvider(BouncyCastleProvider.PROVIDER_NAME).build(root.private))
+            )
+        val chain = listOf(pem(certificate(X500Name("CN=test leaf"), leaf.public)), pem(certificate(rootName, root.public)))
         Security.insertProviderAt(FirstProvider(), 1)
         try {
-            assertTrue("shipped keybox not loaded: ${android.util.Log.lines}", KeyBoxUtils.readFromXml(file.readText()))
+            val (loaded, _) = storeChain("ecdsa", pem(leaf.private), chain)
+            assertEquals("EC", loaded)
             assertEquals("consistency warnings with another provider first", emptyList<String>(), consistencyWarnings())
         } finally {
             Security.removeProvider("KeyBoxUtilsTestFirst")
-            KeyBoxUtils.readFromXml(null)
         }
     }
 
