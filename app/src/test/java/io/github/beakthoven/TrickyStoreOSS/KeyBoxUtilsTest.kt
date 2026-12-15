@@ -8,7 +8,11 @@ import java.io.StringWriter
 import java.lang.reflect.InvocationTargetException
 import java.math.BigInteger
 import java.security.KeyPairGenerator
+import java.security.PrivateKey
+import java.security.Provider
+import java.security.PublicKey
 import java.security.Security
+import java.security.SignatureSpi
 import java.util.Date
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -232,6 +236,50 @@ class KeyBoxUtilsTest {
             android.util.Log.lines.any { it.contains("Successfully updated 2 keyboxes (EC, RSA)") },
         )
         KeyBoxUtils.readFromXml(null)
+    }
+
+    /** Serves the signature names the checks use and fails every verification. */
+    class FailingSignatureSpi : SignatureSpi() {
+        override fun engineInitVerify(publicKey: PublicKey?) {}
+
+        override fun engineInitSign(privateKey: PrivateKey?) {}
+
+        override fun engineUpdate(b: Byte) {}
+
+        override fun engineUpdate(b: ByteArray?, off: Int, len: Int) {}
+
+        override fun engineSign(): ByteArray = ByteArray(8)
+
+        override fun engineVerify(sigBytes: ByteArray?): Boolean = false
+
+        @Deprecated("JCA API") override fun engineSetParameter(param: String?, value: Any?) {}
+
+        @Deprecated("JCA API") override fun engineGetParameter(param: String?): Any? = null
+    }
+
+    @Suppress("DEPRECATION") // the (String, String, String) constructor is not in android.jar
+    class FirstProvider : Provider("KeyBoxUtilsTestFirst", 1.0, "signatures that never verify") {
+        init {
+            for (name in listOf("SHA256withECDSA", "SHA256withRSA")) put("Signature.$name", FailingSignatureSpi::class.java.name)
+        }
+    }
+
+    /**
+     * The key and chain checks pin BouncyCastle, as the chain builder does: a provider ahead of it in the default
+     * order (the platform providers on a phone) that serves the same signature names must not make a consistent
+     * keybox warn. The provider put first here fails every verification.
+     */
+    @Test
+    fun consistentKeyboxDoesNotWarnWhenAnotherProviderComesFirst() {
+        val file = listOf(java.io.File("../module/keybox.xml"), java.io.File("module/keybox.xml")).first { it.exists() }
+        Security.insertProviderAt(FirstProvider(), 1)
+        try {
+            assertTrue("shipped keybox not loaded: ${android.util.Log.lines}", KeyBoxUtils.readFromXml(file.readText()))
+            assertEquals("consistency warnings with another provider first", emptyList<String>(), consistencyWarnings())
+        } finally {
+            Security.removeProvider("KeyBoxUtilsTestFirst")
+            KeyBoxUtils.readFromXml(null)
+        }
     }
 
     @Test
