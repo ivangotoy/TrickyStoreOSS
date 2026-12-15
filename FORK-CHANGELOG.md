@@ -66,3 +66,4 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 ## Fork fixes after v3.1.0-359-529b2ec-release-ci22
 
 - Release: when a commit lands on `main` while a release runs, the release's `update.json` commit is now made again on the new tip of `main` and pushed (up to five tries); before, the refused push ended the run with the release published but `update.json` still naming the previous version, so the root manager offered no update until the next release.
+- Logging: the daemon checks on every log line whether logd runs (`init.svc.logd`); before, it checked once, at its first log line, and when logd was not running then, the daemon logged nothing until it was restarted.

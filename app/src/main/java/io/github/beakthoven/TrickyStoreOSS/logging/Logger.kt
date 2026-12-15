@@ -11,7 +11,9 @@ import android.util.Log
 private const val TAG = "TrickyStoreOSS"
 
 object Logger {
-    private val logdReady: Boolean by lazy { SystemProperties.get("init.svc.logd", "") == "running" }
+    // read on every call (one system property read): logd may start, or restart, after the first log line
+    private val logdReady: Boolean
+        get() = SystemProperties.get("init.svc.logd", "") == "running"
 
     fun v(msg: String, tr: Throwable? = null) = log(Log.VERBOSE, msg, tr)
 
