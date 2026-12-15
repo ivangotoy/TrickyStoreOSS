@@ -54,7 +54,9 @@ export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EM
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
-prop_get() { sed -n "s/^$1=//p" "$2" | head -n1 | tr -d '\r'; }
+# first value of a key; the reader takes all its input (head -n1 would leave sed to die of SIGPIPE
+# under pipefail on a key with many lines: status 141, no error line)
+prop_get() { sed -n "s/^$1=//p" "$2" | sed -n 1p | tr -d '\r'; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 sedq() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }  # text for the replacement of a s|...|...| command
 jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
@@ -195,7 +197,8 @@ load_conf "$REL/module-ci.conf"
 # or hard link to a file elsewhere), checked before use
 regular() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h "$1")" = 1 ] || die "$1 is not a regular file"; }
 regular "$OUT/src"; regular "$OUT/desc"; regular "$OUT/module.zip"
-{ read -r SRC_SHA; read -r UP_SHA; } < "$OUT/src"
+# a file that ends early is judged by the checks below (read returns 1 at its end, a silent exit here)
+{ read -r SRC_SHA || :; read -r UP_SHA || :; } < "$OUT/src"
 # sed reads to the end: a reader that exits after the first line (head -n1) can kill the writer with
 # SIGPIPE, and pipefail would stop the release on it
 DESC="$(head -c 200 "$OUT/desc" | sed -n 1p | tr -cd '[:print:]')"

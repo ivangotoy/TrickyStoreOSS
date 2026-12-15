@@ -66,6 +66,7 @@ run_test service-supervisor-stale-boot.sh
 run_test module-scripts.sh
 run_test release-cleanup.sh
 run_test release-version.sh
+run_test release-readers.sh
 run_test release-token.sh
 run_test release-update-push.sh
 run_test build-step.sh
