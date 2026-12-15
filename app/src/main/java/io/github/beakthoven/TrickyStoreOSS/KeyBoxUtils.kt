@@ -18,6 +18,7 @@ import java.util.Collections
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
@@ -327,7 +328,7 @@ object KeyBoxUtils {
             Logger.w("Keybox $algorithmName private key does not match certificate 1")
         }
         for (index in 0 until certs.size - 1) {
-            if (runCatching { certs[index].verify(certs[index + 1].publicKey) }.isFailure) {
+            if (runCatching { certs[index].verify(certs[index + 1].publicKey, BouncyCastleProvider.PROVIDER_NAME) }.isFailure) {
                 Logger.w("Keybox $algorithmName certificate ${index + 1} is not signed by certificate ${index + 2}")
             }
         }
@@ -344,12 +345,12 @@ object KeyBoxUtils {
             }
         val probe = "keybox key check".toByteArray()
         return runCatching {
-            val signature = Signature.getInstance(signatureAlgorithm).run {
+            val signature = Signature.getInstance(signatureAlgorithm, BouncyCastleProvider.PROVIDER_NAME).run {
                 initSign(keyPair.private)
                 update(probe)
                 sign()
             }
-            Signature.getInstance(signatureAlgorithm).run {
+            Signature.getInstance(signatureAlgorithm, BouncyCastleProvider.PROVIDER_NAME).run {
                 initVerify(certificate.publicKey)
                 update(probe)
                 verify(signature)
