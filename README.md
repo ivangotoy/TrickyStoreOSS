@@ -94,6 +94,8 @@ io.github.vvb2060.keyattestation?   # leaf hacking
 com.google.android.gms!             # certificate generation
 ```
 
+A package listed on more than one line keeps the mode of its last line; the daemon logs a warning for each repeat, naming the line that wins.
+
 ### `security_patch.txt`
 
 Optional. Lives at `/data/adb/tricky_store/security_patch.txt`. It sets the three patch levels a spoofed attestation reports: `osPatchLevel` (system), `vendorPatchLevel`, and `bootPatchLevel`. It only changes KeyAttestation output, not system properties. Changes apply on save, so no reboot is needed.

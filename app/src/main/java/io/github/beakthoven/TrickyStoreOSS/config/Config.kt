@@ -54,7 +54,10 @@ object PkgConfig {
                     Logger.w("ignoring invalid target package entry: $n")
                     return@forEach
                 }
-                modes[packageName] = mode
+                // the last entry for a package wins, as before; say so, since the earlier one is dropped silently
+                if (modes.put(packageName, mode) != null) {
+                    Logger.w("target.txt: $packageName listed more than once; using '$n'")
+                }
             }
             packageModes = modes
             SecurityLevelInterceptor.invalidatePatchedResponses()
