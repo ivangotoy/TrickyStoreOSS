@@ -119,6 +119,11 @@ setup tip "$(feed 50)" "$(feed 120)" '[]'; release tip; expect_vc tip 121
 # no feed yet and no releases: built + offset
 setup first - - '[]'; release first; expect_vc first 102
 
+# the body's lines this script writes are above its first empty line: a versionCode line in the
+# changelog text below it (LF or CRLF), or in a hand-made release's text, is not a release's
+setup notes "$(feed 102)" - '[{"id": 8, "draft": false, "body": "Built by module-release.\nversionCode 104\nsha256 0\n\n### Fork fixes after v0.9\nversionCode 900"}, {"id": 7, "draft": false, "body": "hand-made release\r\n\r\nversionCode 950"}]'
+release notes; expect_vc notes 105
+
 # a feed whose versionCode is not an integer, or not JSON, stops the release
 setup feed-string "$(feed '"abc"')" - '[]'; release feed-string; expect_stopped feed-string 'has no readable versionCode'
 setup feed-bool "$(feed true)" - '[]'; release feed-bool; expect_stopped feed-bool 'has no readable versionCode'
