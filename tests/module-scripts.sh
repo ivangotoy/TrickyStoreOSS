@@ -37,7 +37,8 @@ case "$1" in
   -qqjo)
     [ "$4" = -d ] || exit 9
     [ -f "$2/$3" ] || exit 11
-    mkdir -p "$5"
+    # the target directory must exist: the installer's unzip is not relied on to create it
+    [ -d "$5" ] || exit 12
     cp "$2/$3" "$5/${3##*/}"
     ;;
   *)

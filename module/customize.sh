@@ -97,6 +97,7 @@ if [ ! -f "$CONFIG_DIR/target.txt" ]; then
 fi
 
 # Say so on every install while the active keybox is still the bundled sample (a software root, no hardware keybox)
+mkdir -p "$MODPATH/.keybox-sample"
 if unzip -qqjo "$ZIPFILE" "keybox.xml" -d "$MODPATH/.keybox-sample" 2>/dev/null &&
   cmp -s "$MODPATH/.keybox-sample/keybox.xml" "$CONFIG_DIR/keybox.xml"; then
   ui_print "! The active keybox is the bundled AOSP software sample, not a hardware keybox"
