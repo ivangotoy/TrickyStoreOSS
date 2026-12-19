@@ -77,11 +77,15 @@ done
 # there, then leaves a release zip in out/. In unit-failed the stub fails the JVM unit test task
 # (after it left the zip): the release must stop with no module zip.
 # build() rewrites upstream's NDK r29 pins (ndkVersion, the libc++ prefab) to r30 before Gradle; the
-# gradlew stub refuses to run unless both read 30.0.16248370. In ndk-missing and libcxx-missing the
-# line build() rewrites is not there (upstream changed it): the build stops before Gradle, no zip.
-for kind in suite-ok suite-failed unit-failed ndk-missing libcxx-missing; do
+# gradlew stub refuses to run unless both read 30.0.16248370. The r30 prefab has no iostreams
+# (_LIBCPP_HAS_LOCALIZATION 0): build() also edits three upstream sources (String8.h, String16.h:
+# <ostream> for <iostream>, String8's operator<< through string_view; maps.cpp: <cstdlib>), and the
+# stub checks those lines too. In ndk-missing, libcxx-missing and src-missing a line build() rewrites
+# is not there (upstream changed it): the build stops before Gradle, no zip.
+for kind in suite-ok suite-failed unit-failed ndk-missing libcxx-missing src-missing; do
   w="$TMP/$kind"
-  mkdir -p "$w/.forgejo" "$w/tests" "$w/app" "$w/gradle"
+  cpp="$w/app/src/main/cpp"
+  mkdir -p "$w/.forgejo" "$w/tests" "$w/app" "$w/gradle" "$cpp/external/AOSP/include/utils" "$cpp/maps"
   cp "$ROOT/.forgejo/module-ci.sh" "$ROOT/.forgejo/module-ci.conf" "$w/.forgejo/"
   ndk_line='    ndkVersion = "29.0.14206865"'
   libcxx_line='libcxx = "29.0.14206865"'
@@ -89,6 +93,12 @@ for kind in suite-ok suite-failed unit-failed ndk-missing libcxx-missing; do
   [ "$kind" = libcxx-missing ] && libcxx_line='libcxx = "29.0.99999999"'
   printf 'android {\n    compileSdk = 37\n%s\n}\n' "$ndk_line" > "$w/app/build.gradle.kts"
   printf '[versions]\nannotation = "1.11.0"\n%s\n' "$libcxx_line" > "$w/gradle/libs.versions.toml"
+  os_line='    os << str.c_str();'
+  [ "$kind" = src-missing ] && os_line='    os << str.string();'
+  printf '#include <iostream>\n#include <string>\nstatic inline std::ostream& operator<<(std::ostream& os, const String8& str) {\n%s\n    return os;\n}\n' \
+    "$os_line" > "$cpp/external/AOSP/include/utils/String8.h"
+  printf '#include <iostream>\n#include <string>\n' > "$cpp/external/AOSP/include/utils/String16.h"
+  printf '#include "maps.hpp"\n#include <cctype>\n#include <cstdio>\n#include <inttypes.h>\n' > "$cpp/maps/maps.cpp"
   printf '\nUPSTREAM_URL=""\n' >> "$w/.forgejo/module-ci.conf"
   rc_suite=0
   [ "$kind" = suite-failed ] && rc_suite=1
@@ -102,6 +112,12 @@ read -r t < "$HOME/suite-tmpdir" || exit 3
 case "$t" in "$HOME"/*) ;; *) exit 4 ;; esac
 grep -qx '    ndkVersion = "30.0.16248370"' app/build.gradle.kts || { echo "stub: ndkVersion not r30" >&2; exit 6; }
 grep -qx 'libcxx = "30.0.16248370"' gradle/libs.versions.toml || { echo "stub: libcxx not r30" >&2; exit 7; }
+u=app/src/main/cpp/external/AOSP/include/utils
+{ grep -qx '#include <ostream>' $u/String8.h && ! grep -q iostream $u/String8.h &&
+  grep -qx '    os << std::string_view(str.c_str());' $u/String8.h &&
+  grep -qx '#include <ostream>' $u/String16.h && ! grep -q iostream $u/String16.h &&
+  [ "$(sed -n 3,4p app/src/main/cpp/maps/maps.cpp | tr '\n' ' ')" = '#include <cstdio> #include <cstdlib> ' ]; } ||
+  { echo "stub: sources not edited for the r30 libc++" >&2; exit 8; }
 mkdir -p out && echo zip > out/stub-Release.zip
 case " $* " in *" :app:testDebugUnitTest "*) [ ! -e unit-fails ] || { echo "stub unit tests failed" >&2; exit 5; } ;; esac
 EOF
@@ -263,4 +279,4 @@ for kind in upstream-ahead upstream-merged; do
   fi
 done
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle, builds with NDK r30 (ndkVersion and libc++ prefab) and stops when a line it rewrites is missing, and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle, builds with NDK r30 (ndkVersion, libc++ prefab, the three source edits it needs) and stops when a line it rewrites is missing, and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"

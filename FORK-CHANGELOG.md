@@ -70,4 +70,4 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 
 ## Fork changes after v3.1.0 (364-a48446d-release)-ci24
 
-- Build: the module is now built with Android NDK r30 (30.0.16248370), the native code and the static libc++ it links (`org.lsposed.libcxx` 30.0.16248370) both; before, both came from NDK r29 (29.0.14206865), as upstream still pins.
+- Build: the module is now built with Android NDK r30 (30.0.16248370), the native code and the static libc++ it links (`org.lsposed.libcxx` 30.0.16248370) both; before, both came from NDK r29 (29.0.14206865), as upstream still pins. The r30 libc++ is built without iostreams and locales; the native code uses none, so the build only drops `<iostream>` from two bundled AOSP headers and adds a missing `<cstdlib>` include. What the module does is unchanged.
