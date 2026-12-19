@@ -76,10 +76,19 @@ done
 # records its TMPDIR and passes or fails; the gradlew stub refuses to run unless that record is
 # there, then leaves a release zip in out/. In unit-failed the stub fails the JVM unit test task
 # (after it left the zip): the release must stop with no module zip.
-for kind in suite-ok suite-failed unit-failed; do
+# build() rewrites upstream's NDK r29 pins (ndkVersion, the libc++ prefab) to r30 before Gradle; the
+# gradlew stub refuses to run unless both read 30.0.16248370. In ndk-missing and libcxx-missing the
+# line build() rewrites is not there (upstream changed it): the build stops before Gradle, no zip.
+for kind in suite-ok suite-failed unit-failed ndk-missing libcxx-missing; do
   w="$TMP/$kind"
-  mkdir -p "$w/.forgejo" "$w/tests"
+  mkdir -p "$w/.forgejo" "$w/tests" "$w/app" "$w/gradle"
   cp "$ROOT/.forgejo/module-ci.sh" "$ROOT/.forgejo/module-ci.conf" "$w/.forgejo/"
+  ndk_line='    ndkVersion = "29.0.14206865"'
+  libcxx_line='libcxx = "29.0.14206865"'
+  [ "$kind" = ndk-missing ] && ndk_line='    ndkVersion = "29.0.99999999"'
+  [ "$kind" = libcxx-missing ] && libcxx_line='libcxx = "29.0.99999999"'
+  printf 'android {\n    compileSdk = 37\n%s\n}\n' "$ndk_line" > "$w/app/build.gradle.kts"
+  printf '[versions]\nannotation = "1.11.0"\n%s\n' "$libcxx_line" > "$w/gradle/libs.versions.toml"
   printf '\nUPSTREAM_URL=""\n' >> "$w/.forgejo/module-ci.conf"
   rc_suite=0
   [ "$kind" = suite-failed ] && rc_suite=1
@@ -91,6 +100,8 @@ for kind in suite-ok suite-failed unit-failed; do
 echo "$*" > "$HOME/gradle-ran"
 read -r t < "$HOME/suite-tmpdir" || exit 3
 case "$t" in "$HOME"/*) ;; *) exit 4 ;; esac
+grep -qx '    ndkVersion = "30.0.16248370"' app/build.gradle.kts || { echo "stub: ndkVersion not r30" >&2; exit 6; }
+grep -qx 'libcxx = "30.0.16248370"' gradle/libs.versions.toml || { echo "stub: libcxx not r30" >&2; exit 7; }
 mkdir -p out && echo zip > out/stub-Release.zip
 case " $* " in *" :app:testDebugUnitTest "*) [ ! -e unit-fails ] || { echo "stub unit tests failed" >&2; exit 5; } ;; esac
 EOF
@@ -111,10 +122,15 @@ EOF
   elif [ "$kind" = unit-failed ]; then
     [ "$rc" -ne 0 ] || fail "failing unit tests: build exit 0 (Gradle ran: $(cat "$w/.ci-home/gradle-ran" 2>/dev/null))"
     [ ! -e "$w/.ci-out/module.zip" ] || fail "failing unit tests: a module zip was left"
-  else
+  elif [ "$kind" = suite-failed ]; then
     [ "$rc" -ne 0 ] || fail "failing suite: build exit 0"
     [ ! -e "$w/.ci-home/gradle-ran" ] || fail "failing suite: Gradle ran after the suite failed"
     [ ! -e "$w/.ci-out/module.zip" ] || fail "failing suite: a module zip was left"
+  else
+    [ "$rc" -ne 0 ] || fail "$kind: build exit 0"
+    grep -q 'NDK r30 rewrite: expected line not found' "$w/out.log" || fail "$kind: no rewrite message ($(tail -n 2 "$w/out.log" | tr '\n' ' '))"
+    [ ! -e "$w/.ci-home/gradle-ran" ] || fail "$kind: Gradle ran without the r30 rewrite"
+    [ ! -e "$w/.ci-out/module.zip" ] || fail "$kind: a module zip was left"
   fi
   grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
 done
@@ -247,4 +263,4 @@ for kind in upstream-ahead upstream-merged; do
   fi
 done
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle, builds with NDK r30 (ndkVersion and libc++ prefab) and stops when a line it rewrites is missing, and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"

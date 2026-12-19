@@ -67,3 +67,7 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 
 - Release: when a commit lands on `main` while a release runs, the release's `update.json` commit is now made again on the new tip of `main` and pushed (up to five tries); before, the refused push ended the run with the release published but `update.json` still naming the previous version, so the root manager offered no update until the next release.
 - Logging: the daemon checks on every log line whether logd runs (`init.svc.logd`); before, it checked once, at its first log line, and when logd was not running then, the daemon logged nothing until it was restarted.
+
+## Fork changes after v3.1.0 (364-a48446d-release)-ci24
+
+- Build: the module is now built with Android NDK r30 (30.0.16248370), the native code and the static libc++ it links (`org.lsposed.libcxx` 30.0.16248370) both; before, both came from NDK r29 (29.0.14206865), as upstream still pins.
