@@ -12,9 +12,9 @@ import java.util.List;
  * slots with the byte widths of the platform encoding (int 4, long 8, string and byte array a length word
  * plus padded data), so dataPosition and dataAvail measure what a hook reads. Exceptions use the
  * platform's codes for the cases the app writes (none and service-specific). Only the members the app's
- * hooks and its tests use; marshall/unmarshall are not provided and throw as before.
+ * hooks and its tests use; marshall and unmarshall are in {@link ParcelBytes}.
  */
-public final class Parcel {
+public final class Parcel extends ParcelBytes {
     private static final int EX_SERVICE_SPECIFIC = -8;
     private static final int EX_ILLEGAL_STATE = -5;
 
@@ -30,6 +30,21 @@ public final class Parcel {
 
     private final List<Slot> slots = new ArrayList<>();
     private int index = 0;
+
+    @Override
+    Object[][] values() {
+        Object[][] values = new Object[slots.size()][];
+        for (int i = 0; i < values.length; i++) {
+            Slot s = slots.get(i);
+            values[i] = new Object[] {s.value instanceof NullValue ? null : s.value, s.width};
+        }
+        return values;
+    }
+
+    @Override
+    void addValue(Object value, int width) {
+        put(value == null ? new NullValue() : value, width);
+    }
 
     public static Parcel obtain() {
         return new Parcel();

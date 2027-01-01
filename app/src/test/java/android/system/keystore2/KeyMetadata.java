@@ -10,7 +10,7 @@ import android.os.Parcelable;
 /**
  * Test-only stand-in for the hidden parcelable: the fields the attestation probe and the generateKey/getKeyEntry
  * hooks read or set. The parcel layout is this stand-in's own (key, security level, certificate, chain,
- * modification time); authorizations are carried only when null.
+ * modification time, authorizations).
  */
 public class KeyMetadata implements Parcelable {
     public Authorization[] authorizations;
@@ -23,12 +23,14 @@ public class KeyMetadata implements Parcelable {
     public static final Creator<KeyMetadata> CREATOR = new Creator<KeyMetadata>() {
         @Override
         public KeyMetadata createFromParcel(Parcel in) {
+            KeyDescriptor key = in.readTypedObject(KeyDescriptor.CREATOR);
             KeyMetadata m = new KeyMetadata();
-            m.key = in.readTypedObject(KeyDescriptor.CREATOR);
+            m.key = key;
             m.keySecurityLevel = in.readInt();
             m.certificate = in.createByteArray();
             m.certificateChain = in.createByteArray();
             m.modificationTimeMs = in.readLong();
+            m.authorizations = in.createTypedArray(Authorization.CREATOR);
             return m;
         }
 
@@ -45,11 +47,11 @@ public class KeyMetadata implements Parcelable {
 
     @Override
     public void writeToParcel(Parcel out, int flags) {
-        if (authorizations != null) throw new UnsupportedOperationException("KeyMetadata stand-in: authorizations");
         out.writeTypedObject(key, flags);
         out.writeInt(keySecurityLevel);
         out.writeByteArray(certificate);
         out.writeByteArray(certificateChain);
         out.writeLong(modificationTimeMs);
+        out.writeTypedArray(authorizations, flags);
     }
 }
