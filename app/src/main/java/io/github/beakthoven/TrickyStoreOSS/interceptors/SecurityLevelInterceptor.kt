@@ -153,7 +153,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 }
                 else -> return null
             }
-            // APP lookups of aliases without forged state come from every app; don't grow usageLocks for them.
+            // APP lookups of aliases without forged state come from every app; they need no lock.
             if (descriptor.domain == Domain.APP && !keys.containsKey(key)) {
                 return AuthorizedKey(key, null, provenance, accessVector, accessVector and action.permission != 0)
             }
@@ -267,7 +267,8 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
 
         @Keep val usageRemaining = ConcurrentHashMap<Key, Int>()
         @Keep val perBootRemaining = ConcurrentHashMap<Key, Int>()
-        private val usageLocks = ConcurrentHashMap<Key, Any>()
+        // keys share these locks: an action must not take the lock of another key
+        private val usageLocks = Array(64) { Any() }
 
         private val heldOperations = ConcurrentHashMap<Int, ArrayList<WeakReference<SoftwareOperationBinder>>>()
 
@@ -285,7 +286,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
         }
 
         internal fun <T> withKeyLock(key: Key, action: () -> T): T =
-            synchronized(usageLocks.computeIfAbsent(key) { Any() }, action)
+            synchronized(usageLocks[key.hashCode() and 63], action)
 
         @Keep
         fun consumeUsage(key: Key, params: CertificateGen.KeyGenParameters) {
@@ -345,8 +346,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 true
             }
             // every successful delete by any app lands here: without forged or persisted state there is nothing
-            // the lock protects, so don't create permanent usageLocks / PersistenceManager lock entries for it;
-            // touch only what a non-forged key can have, so a forged key stored concurrently is left alone
+            // the lock protects; touch only what a non-forged key can have, so a forged key stored concurrently is left alone
             if (!keys.containsKey(k) && !PersistenceManager.hasRecord(uid, alias)) {
                 keysByNspace.values.removeIf { it == k }
                 skipLeafHacks.remove(k)

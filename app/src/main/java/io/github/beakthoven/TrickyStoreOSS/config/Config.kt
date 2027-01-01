@@ -9,7 +9,6 @@ import android.content.pm.IPackageManager
 import android.os.Build
 import android.os.FileObserver
 import android.os.IBinder
-import android.os.IInterface
 import android.os.ServiceManager
 import io.github.beakthoven.TrickyStoreOSS.AttestUtils.ProbeStatus
 import io.github.beakthoven.TrickyStoreOSS.AndroidUtils
@@ -22,6 +21,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.system.exitProcess
 
 object PkgConfig {
     // volatile immutable map; swapped on reload so binder threads read a consistent snapshot
@@ -206,8 +206,9 @@ object PkgConfig {
     private val packageManagerDeathRecipient =
         object : IBinder.DeathRecipient {
             override fun binderDied() {
-                (iPm as? IInterface)?.asBinder()?.unlinkToDeath(this, 0)
-                iPm = null
+                // a uid may have another owner now; the next start compares the owners of the loaded keys
+                Logger.d("package manager died, daemon restarting")
+                exitProcess(0)
             }
         }
 

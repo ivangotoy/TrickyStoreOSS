@@ -94,7 +94,7 @@ abstract class BaseKeystoreInterceptor : BinderInterceptor() {
 
         val exitCode = process.waitFor()
         if (exitCode != 0) {
-            // ./inject logs to logcat; its argument errors (e.g. an empty `pidof`) and sh errors go to stderr only
+            // ./inject logs to logcat; its argument errors (e.g. an empty `pgrep`) and sh errors go to stderr only
             val stderr = runCatching {
                 // InputStream.readNBytes is API 33+; read() exists on every supported level
                 process.errorStream.use { s ->
