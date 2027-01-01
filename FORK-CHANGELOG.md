@@ -71,3 +71,10 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 ## Fork changes after v3.1.0 (364-a48446d-release)-ci24
 
 - Build: the module is now built with Android NDK r30 (30.0.16248370), the native code and the static libc++ it links (`org.lsposed.libcxx` 30.0.16248370) both; before, both came from NDK r29 (29.0.14206865), as upstream still pins. The r30 libc++ is built without iostreams and locales; the native code uses none, so the build only replaces `<iostream>` with `<ostream>` in two bundled AOSP headers, changes String8's `operator<<`, which the module never calls, to match, and adds a missing `<cstdlib>` include. What the module does is unchanged.
+
+## Fork changes after v3.1.0 (370-798a137-release)-ci29
+
+- Software keys: the records of the keys the module generated in software for one app (uid) may now take at most 8 MiB together; a key or certificate update above that fails with an error, as any other that cannot be saved, unless it does not make the key's own record larger. At the start, what an app has above 8 MiB is left on disk and not loaded, with one log line for the app. Before, one app could store records without a limit, and the daemon ran out of memory loading them, so that no app got its software keys.
+- Software keys: the daemon no longer keeps an entry in memory for every key alias an app ever named, also refused and deleted ones; before, an app could fill the daemon's memory with them.
+- Software keys: when the package manager dies (a soft reboot), the daemon now ends and the supervisor starts it again, which compares the owner of every saved key anew; before, the daemon went on, and an app that got the uid of an app uninstalled meanwhile could use the old app's software keys until the next daemon restart.
+- Injection: the module now looks for the key store process (`keystore2`, on Android 10 and 11 `keystore`) among the processes of the key store's own user (uid 1017); before, an app that gave a process of its own that name could be taken for it, and the injection failed or went into the app.

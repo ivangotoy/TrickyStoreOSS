@@ -25,6 +25,7 @@ object PersistenceManager {
     private const val FORMAT_VERSION = 4
     private const val LEGACY_FORMAT_VERSION = 3
     private const val MAX_RECORD_BYTES = 16 * 1024 * 1024
+    private const val MAX_UID_BYTES = 8 * 1024 * 1024
     private const val MAX_ALIAS_LENGTH = 4096
     private const val MAX_BLOB_BYTES = 8 * 1024 * 1024
     private const val MAX_CHAIN_COUNT = 64
@@ -43,10 +44,10 @@ object PersistenceManager {
         data class Failed(val reason: String) : LoadResult()
     }
 
-    // single-threaded, off the binder thread — save/delete can't race
-    private val keyLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    // by uid, not by key: a save counts all records of the uid
+    private val uidLocks = Array(64) { Any() }
 
-    private fun keyLock(uid: Int, alias: String): Any = keyLocks.computeIfAbsent("$uid:$alias") { Any() }
+    private fun uidLock(uid: Int): Any = uidLocks[uid and 63]
 
     data class PersistedKey(
         val uid: Int,
@@ -119,7 +120,7 @@ object PersistenceManager {
         params: KeyGenParameters,
         useState: UseState?,
         ownerIdentityFingerprint: ByteArray? = null,
-    ): Boolean = synchronized(keyLock(uid, alias)) {
+    ): Boolean = synchronized(uidLock(uid)) {
         var tmpFile: File? = null
         runCatching {
             require(uid >= 0 && alias.isNotEmpty() && alias.length <= MAX_ALIAS_LENGTH)
@@ -134,6 +135,8 @@ object PersistenceManager {
             require(parent.setExecutable(true, true) || parent.canExecute())
             val snapshot = serializeSnapshot(uid, alias, securityLevel, skipLeafHack, nspace, domain, keyPair, secretKey, chain, metadataBytes, params, useState, ownerIdentityFingerprint)
             require(snapshot.size <= MAX_RECORD_BYTES)
+            require(snapshot.size <= file.length() || snapshot.size + parent.listFiles().orEmpty()
+                .filter { it.name.endsWith(".bin") && it != file }.sumOf { it.length() } <= MAX_UID_BYTES) { "no room left for key records" }
             val tmp = File(parent, "${file.name}.tmp")
             tmpFile = tmp
             FileOutputStream(tmp).use { fos ->
@@ -273,9 +276,17 @@ object PersistenceManager {
     fun loadAll(ownerIdentityForUid: ((Int) -> ByteArray?)?): List<PersistedKey> {
         val result = mutableListOf<PersistedKey>()
         if (!dir.exists()) return result
+        val loadedBytes = HashMap<String, Long>()
+        val fullUids = HashSet<String>()
         dir.walkTopDown()
             .filter { it.isFile && it.name.endsWith(".bin") }
             .forEach { file ->
+                val uidDir = file.parentFile!!.name
+                val bytes = (loadedBytes[uidDir] ?: 0L) + file.length()
+                if (bytes > MAX_UID_BYTES) {
+                    if (fullUids.add(uidDir)) Logger.w("Skipped key records of uid=$uidDir above $MAX_UID_BYTES bytes")
+                    return@forEach
+                }
                 val raw = runCatching {
                     DataInputStream(file.inputStream().buffered()).use { ins ->
                         require(file.length() in 1..MAX_RECORD_BYTES.toLong())
@@ -467,6 +478,7 @@ object PersistenceManager {
                                 ownerIdentityFingerprint,
                             )
                         )
+                        loadedBytes[uidDir] = bytes
                     }
                 }
                 raw.onFailure { Logger.e("Failed to load persisted key from ${file.name}", it) }
@@ -476,7 +488,7 @@ object PersistenceManager {
 
     fun hasRecord(uid: Int, alias: String): Boolean = fileFor(uid, alias).exists()
 
-    fun deleteKey(uid: Int, alias: String): Boolean = synchronized(keyLock(uid, alias)) {
+    fun deleteKey(uid: Int, alias: String): Boolean = synchronized(uidLock(uid)) {
         runCatching {
             val file = fileFor(uid, alias)
             if (!file.exists()) return@runCatching true

@@ -119,7 +119,7 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
     }
     override val serviceName = "android.system.keystore2.IKeystoreService/default"
     override val processName = "keystore2"
-    override val injectionCommand = "exec ./inject `pidof keystore2` libTrickyStoreOSS.so entry"
+    override val injectionCommand = "exec ./inject `pgrep -x -u 1017 keystore2` libTrickyStoreOSS.so entry"
 
     override fun onInterceptorSetup(service: IBinder, backdoor: IBinder) {
         check(setupSecurityLevelInterceptors(service, backdoor)) { "Failed to register keystore2 security-level interceptor" }
