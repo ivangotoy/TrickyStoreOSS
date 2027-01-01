@@ -42,10 +42,12 @@ import java.security.KeyPair
 import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.LockSupport
 
 private const val MAX_ATTESTATION_CHALLENGE_BYTES = 128
+private const val MAX_HELD_OPERATIONS = 16384
 
 class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, private val level: Int) :
     BinderInterceptor() {
@@ -267,6 +269,21 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
         @Keep val perBootRemaining = ConcurrentHashMap<Key, Int>()
         private val usageLocks = ConcurrentHashMap<Key, Any>()
 
+        private val heldOperations = ConcurrentHashMap<Int, ArrayList<WeakReference<SoftwareOperationBinder>>>()
+
+        // an operation costs a global reference (ART ends the process at 51200) while the app holds it, finished or not
+        private fun holdOperation(uid: Int, op: SoftwareOperationBinder): Boolean {
+            val held = heldOperations.computeIfAbsent(uid) { ArrayList() }
+            return synchronized(held) {
+                if (held.size % 1024 == 0) held.removeIf { it.get() == null }
+                if (held.size >= MAX_HELD_OPERATIONS) {
+                    Runtime.getRuntime().gc()
+                    held.removeIf { it.get() == null }
+                }
+                held.size < MAX_HELD_OPERATIONS && held.add(WeakReference(op))
+            }
+        }
+
         internal fun <T> withKeyLock(key: Key, action: () -> T): T =
             synchronized(usageLocks.computeIfAbsent(key) { Any() }, action)
 
@@ -484,8 +501,8 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                                     level,
                                 )
                             } catch (e: ServiceSpecificException) {
-                                // rejected designated attestation key: answer like keystore2, don't forward it
-                                Logger.i("Rejecting designated attestation key uid=$callingUid alias=${keyDescriptor.alias}: ${e.message}")
+                                // rejected RSA size or exponent or designated attestation key: answer like keystore2, don't forward it
+                                Logger.i("Rejecting key generation uid=$callingUid alias=${keyDescriptor.alias}: ${e.message}")
                                 return errorReply(e.errorCode, e.message ?: "Invalid attestation key")
                             } ?: return errorReply(KeymasterDefs.KM_ERROR_UNKNOWN_ERROR, "Software attestation generation failed")
                         return storeGeneratedKey(
@@ -554,6 +571,9 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                     "createOperation: serving software operation for uid=$callingUid alias=${descriptor.alias} nspace=${descriptor.nspace}"
                 )
                 val op = SoftwareOperationBinder.create(info, opRequest, resolved.key)
+                if (!holdOperation(callingUid, op)) {
+                    return@runCatching errorReply(ResponseCode.BACKEND_BUSY, "Too many operations held")
+                }
                 val response =
                     CreateOperationResponse().apply {
                         iOperation = op
@@ -707,6 +727,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 if (!saved) return@withKeyLock null
             }
             previousNspace?.let { keysByNspace.remove(it, key) }
+            grants.values.removeIf { it.key == key }
             keys[key] = Info(keyPair, secretKey, response, kgp)
             keyPairs.remove(key)
             if (keyPair != null && chain != null) keyPairs[key] = keyPair to chain

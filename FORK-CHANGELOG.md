@@ -71,3 +71,9 @@ Changes of this fork's Forgejo builds on top of upstream Tricky Store OSS, oldes
 ## Fork changes after v3.1.0 (364-a48446d-release)-ci24
 
 - Build: the module is now built with Android NDK r30 (30.0.16248370), the native code and the static libc++ it links (`org.lsposed.libcxx` 30.0.16248370) both; before, both came from NDK r29 (29.0.14206865), as upstream still pins. The r30 libc++ is built without iostreams and locales; the native code uses none, so the build only replaces `<iostream>` with `<ostream>` in two bundled AOSP headers, changes String8's `operator<<`, which the module never calls, to match, and adds a missing `<cstdlib>` include. What the module does is unchanged.
+
+## Fork changes after v3.1.0 (370-798a137-release)-ci29
+
+- Key generation: an RSA key request the module answers itself with a size outside 512 to 4096 bits or not divisible by 8 now ends at once with KM_ERROR_UNSUPPORTED_KEY_SIZE, and one with a public exponent below 3 or even with KM_ERROR_INVALID_ARGUMENT; before, an exponent of 1 or a huge size kept the daemon and keystore2 computing for minutes or without end, and a few such requests stopped the key store for all apps. A request without an exponent still gets 65537.
+- Software key operations: one app can hold at most 16384 operations of keys the module generated in software, finished ones it has not let go of included; one more ends with BACKEND_BUSY, on which the Android framework waits and asks again or tells the app to. Before, an app that kept asking could use up the daemon's references and end it for all apps.
+- Grants: a grant of a key the module generated in software now ends when the owner generates a new key under the same alias, as in keystore2; before, the app it was given to could read and use the new key. An update of the certificate keeps the grants.

@@ -198,6 +198,12 @@ object CertificateGen {
     }
 
     fun generateKeyPair(params: KeyGenParameters): KeyPair? {
+        if (params.algorithm == Algorithm.RSA) {
+            if (params.keySize !in 512..4096 || params.keySize % 8 != 0)
+                throw ServiceSpecificException(KeymasterDefs.KM_ERROR_UNSUPPORTED_KEY_SIZE, "Unsupported RSA key size")
+            if (params.rsaPublicExponent?.let { it < RSAKeyGenParameterSpec.F0 || !it.testBit(0) } == true)
+                throw ServiceSpecificException(KeymasterDefs.KM_ERROR_INVALID_ARGUMENT, "Invalid RSA public exponent")
+        }
         val raw = runCatching {
             when (params.algorithm) {
                 Algorithm.EC -> {
