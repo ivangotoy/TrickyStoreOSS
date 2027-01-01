@@ -20,10 +20,16 @@ fail() {
 
 cat > "$TMP/bin/setpriv" <<'EOF'
 #!/bin/sh
+# the kill gets PATH only: what it needs stands in files beside this stub. current: the log of this
+# run; after-kill: a command run in the background once the kill is requested (a process that exits
+# later); kill.rc: the exit status of a kill that fails
+d=$(dirname "$0")
 case " $* " in *" kill "*)
-  echo "kill-requested $*" >> "$SETPRIV_LOG"
-  # AFTER_KILL: a command run in the background once the kill is requested (a process that exits later)
-  [ -z "${AFTER_KILL:-}" ] || sh -c "$AFTER_KILL" > /dev/null 2>&1 &
+  log=$(cat "$d/current")
+  echo "kill-requested $*" >> "$log"
+  env > "$log.env"
+  [ ! -f "$d/after-kill" ] || sh "$d/after-kill" > /dev/null 2>&1 &
+  [ ! -f "$d/kill.rc" ] || exit "$(cat "$d/kill.rc")"
   exit 0 ;;
 esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
@@ -45,11 +51,11 @@ for kind in ok failed; do
   fi
   (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1 ||
     fail "$kind: fixture repo"
-  : > "$w/setpriv.log"
+  : > "$w/setpriv.log"; echo "$w/setpriv.log" > "$TMP/bin/current"
   rc=0
   # the caller's environment also holds a signing-secret name, an unrelated name and a name that
   # is not a shell identifier: the build user (code of the built tree) gets none of them
-  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" SIGN_KEY_PASSWORD="$(printf 'fake-%s' "$$")" \
     UNRELATED_NAME=1 'not.an.identifier=1' bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   if [ "$kind" = ok ]; then
@@ -123,9 +129,9 @@ case " $* " in *" :app:testDebugUnitTest "*) [ ! -e unit-fails ] || { echo "stub
 EOF
   (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1 ||
     fail "$kind: fixture repo"
-  : > "$w/setpriv.log"
+  : > "$w/setpriv.log"; echo "$w/setpriv.log" > "$TMP/bin/current"
   rc=0
-  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   grep -q "stub suite rc=$rc_suite" "$w/out.log" || fail "$kind: tests/run.sh did not run ($(tail -n 2 "$w/out.log" | tr '\n' ' '))"
   case "$(cat "$w/.ci-home/suite-tmpdir" 2>/dev/null)" in
@@ -154,25 +160,33 @@ done
 # After the build user's processes are killed, root reads .ci-out/upstream-desc and writes
 # .ci-out/desc. .ci-out and every name in it belonged to the build user: a link or a non-regular
 # file left there must stop the step before root reads or writes through it.
-# shape <case> <ok | text the step must log> <build() body>
+# shape <case> <ok | text the step must log> <build() body> [<NAME=value for the step> ...]
+# early=1: the step must stop before anything ran as the build user
 V=$TMP/outside
 mkdir -p "$V"
+early=
 shape() {
   w="$TMP/shape-$1"
+  name=$1 want=$2 body=$3
+  shift 3
   mkdir -p "$w/.forgejo"
   cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
-  printf 'build() {\n%s\n}\n' "$3" > "$w/.forgejo/module-ci.conf"
+  printf 'build() {\n%s\n}\n' "$body" > "$w/.forgejo/module-ci.conf"
   (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1 ||
-    fail "$1: fixture repo"
-  : > "$w/setpriv.log"
+    fail "$name: fixture repo"
+  : > "$w/setpriv.log"; echo "$w/setpriv.log" > "$TMP/bin/current"
   rc=0
-  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
-    REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
-  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$w/setpriv.log" || fail "$1: build user's processes not killed"
-  if [ "$2" = ok ]; then
-    [ "$rc" -eq 0 ] || fail "$1: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SERVER_URL=https://forge.invalid \
+    REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" "$@" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+  if [ -n "$early" ]; then
+    [ ! -s "$w/setpriv.log" ] && [ ! -e "$w/.ci-out/module.zip" ] || fail "$name: the build user's code ran"
   else
-    [ "$rc" -ne 0 ] && grep -qF -- "$2" "$w/out.log" || fail "$1: rc=$rc, expected '$2': $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+    grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$w/setpriv.log" || fail "$name: build user's processes not killed"
+  fi
+  if [ "$want" = ok ]; then
+    [ "$rc" -eq 0 ] || fail "$name: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
+  else
+    [ "$rc" -ne 0 ] && grep -qF -- "$want" "$w/out.log" || fail "$name: rc=$rc, expected '$want': $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
   fi
 }
 printf 'outside-marker\n' > "$V/marker"
@@ -227,10 +241,9 @@ shape proc-zombie-only ok "$updesc"
 proc=$TMP/proc-exits
 fakeproc "$proc" 4244 D 1000
 # the process exits 1 s after the kill, however long the build before it took
-AFTER_KILL="sleep 1; rm -rf '$proc/4244'"
-export AFTER_KILL
+echo "sleep 1; rm -rf '$proc/4244'" > "$TMP/bin/after-kill"
 shape proc-exits-during-wait ok "$updesc"
-unset AFTER_KILL
+rm "$TMP/bin/after-kill"
 [ ! -e "$proc/4244" ] || fail "proc-exits-during-wait: step went on while the build-uid process was alive"
 proc=$TMP/proc-live
 fakeproc "$proc" 4245 R 1000
@@ -242,6 +255,52 @@ fakeproc "$proc" 4246 Z 1000 4247 S
 shape proc-live-thread 'build user processes did not exit' "$updesc"
 [ ! -e "$TMP/shape-proc-live-thread/.ci-out/desc" ] || fail "proc-live-thread: desc written while a build-uid thread was alive"
 unset proc
+
+# The runner gives the next step, which has the release token, what its command files hold: while the
+# build user's code runs they are closed to him, and a changed one stops the step. cmd_files: the
+# files as forgejo-runner 13.3.0 makes them (act/runner/step.go: mode 0666 in one folder, GITHUB_*
+# and FORGEJO_* name the same); with_files <shape arguments>: a step that gets them and a job token
+ACT=$TMP/act
+cmd_files() {
+  rm -rf "$ACT"
+  mkdir "$ACT" && chmod 755 "$ACT"
+  for f in envs.txt pathcmd.txt outputcmd.txt statecmd.txt SUMMARY.md; do : > "$ACT/$f"; chmod 666 "$ACT/$f"; done
+}
+with_files() {
+  shape "$@" GITHUB_ACTIONS=true FORGEJO_ACTIONS=true GITHUB_TOKEN=zz-fixture FORGEJO_TOKEN=zz-fixture \
+    GITHUB_ENV="$ACT/envs.txt" FORGEJO_ENV="$ACT/envs.txt" GITHUB_PATH="$ACT/pathcmd.txt" FORGEJO_PATH="$ACT/pathcmd.txt" \
+    GITHUB_OUTPUT="$ACT/outputcmd.txt" FORGEJO_OUTPUT="$ACT/outputcmd.txt" GITHUB_STATE="$ACT/statecmd.txt" \
+    FORGEJO_STATE="$ACT/statecmd.txt" GITHUB_STEP_SUMMARY="$ACT/SUMMARY.md" FORGEJO_STEP_SUMMARY="$ACT/SUMMARY.md"
+}
+cmd_files
+with_files cmd-files ok "$zip; stat -c %a '$ACT'/* > \"\$OUT/modes\""
+[ "$(tr '\n' ' ' < "$TMP/shape-cmd-files/.ci-out/modes")" = '600 600 600 600 600 ' ] ||
+  fail "cmd-files: open to the build user: $(tr '\n' ' ' < "$TMP/shape-cmd-files/.ci-out/modes")"
+grep -q '^PATH=' "$TMP/shape-cmd-files/setpriv.log.env" && ! grep -q -e zz-fixture -e TOKEN "$TMP/shape-cmd-files/setpriv.log.env" ||
+  fail "cmd-files: a job token in the environment of the kill, which the build user can read"
+for f in envs.txt pathcmd.txt outputcmd.txt statecmd.txt SUMMARY.md; do
+  cmd_files
+  with_files "cmd-line-$f" 'command files were changed during the build' "$zip; echo BASH_ENV=/evil >> '$ACT/$f'"
+done
+cmd_files
+with_files cmd-swap 'command files were changed during the build' "$zip; cp -p '$ACT/envs.txt' '$ACT/n'; mv '$ACT/n' '$ACT/envs.txt'"
+# a folder others can write to, a link, and a runner that names no files
+early=1
+cmd_files
+chmod 777 "$ACT"
+with_files cmd-dir 'others can write in the folder' "$zip"
+cmd_files
+mv "$ACT/envs.txt" "$ACT/real" && ln -s real "$ACT/envs.txt"
+with_files cmd-link 'is not a regular file of this user' "$zip"
+shape cmd-none-github 'the runner names no GITHUB_ENV' "$zip" GITHUB_ACTIONS=true GITHUB_ENV= GITHUB_PATH=
+shape cmd-none-forgejo 'the runner names no GITHUB_ENV' "$zip" FORGEJO_ACTIONS=true GITHUB_ENV= GITHUB_PATH=
+early=
+# a kill that failed, or that the build user's code ended first (137): his processes may still run
+for f in 1 126 137; do
+  echo "$f" > "$TMP/bin/kill.rc"
+  shape "kill-rc-$f" "cannot end the processes of the build user (exit $f)" "$zip"
+done
+rm "$TMP/bin/kill.rc"
 
 # Upstream (UPSTREAM_URL, here a local repo) is never merged by the build: commits upstream has that
 # the dispatched commit lacks stop the build before build() runs, with no merge and no zip; an upstream
@@ -263,9 +322,9 @@ for kind in upstream-ahead upstream-merged; do
       git -C "$up" -c user.name=t -c user.email=t@example.invalid commit -qm unreviewed > /dev/null 2>&1 || fail "$kind: upstream commit"
   fi
   base=$(git -C "$w" rev-parse HEAD)
-  : > "$w/setpriv.log"
+  : > "$w/setpriv.log"; echo "$w/setpriv.log" > "$TMP/bin/current"
   rc=0
-  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="$TMP/proc-none" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
+  (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="$TMP/proc-none" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$base" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
   if [ "$kind" = upstream-ahead ]; then
     [ "$rc" -ne 0 ] && grep -q 'has commits not on main' "$w/out.log" ||
@@ -279,4 +338,4 @@ for kind in upstream-ahead upstream-merged; do
   fi
 done
 
-echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle, builds with NDK r30 (ndkVersion, libc++ prefab, the three source edits it needs) and stops when a line it rewrites is missing, and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; upstream commits not on main stop the build"
+echo "PASS: build step kills the build user's processes after a passing and a failing build; build() runs the suite before Gradle, builds with NDK r30 (ndkVersion, libc++ prefab, the three source edits it needs) and stops when a line it rewrites is missing, and a failing JVM unit test stops it; links and non-regular files in .ci-out stop it; .ci-out is used only after every build-uid process but zombies is gone; the runner's command files are closed to the build user and a changed one or a failed kill stops it; upstream commits not on main stop the build"

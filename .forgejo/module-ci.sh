@@ -98,6 +98,27 @@ if [ "$MODE" = build ]; then
     printf '%s\n%s\n' "$SRC_SHA" "$UP_SHA" > "$OUT/src"
     mkdir -p "$WORK/.ci-home"
     chown -R "$BUILD_UID:$BUILD_UID" "$WORK" "$OUT"
+    # The runner makes its command files with mode 0666 and gives the next step, which has the release
+    # token, the variables and PATH entries they hold: they are closed to the build user, and after his
+    # end must be what they were. FORGEJO_* names the same files (forgejo-runner 13.3.0,
+    # act/runner/step.go).
+    CMD_FILES=() CMD_STATE=""
+    cmd_state() { stat -c '%n %d:%i %f %u:%g' -- "${CMD_FILES[@]}" && sha256sum -- "${CMD_FILES[@]}"; }
+    for v in GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY; do
+        f="${!v:-}"
+        if [ -z "$f" ]; then
+            case "$v:${GITHUB_ACTIONS:-}:${FORGEJO_ACTIONS:-}:" in
+                GITHUB_ENV:*true:*|GITHUB_PATH:*true:*) die "the runner names no $v: its command files cannot be closed to the build user" ;;
+            esac
+            continue
+        fi
+        [ -f "$f" ] && [ ! -L "$f" ] && [ -O "$f" ] || die "$v: $f is not a regular file of this user"
+        d="$(dirname -- "$f")"
+        [ -O "$d" ] && [ $((0$(stat -L -c %a -- "$d") & 022)) = 0 ] || die "$v: others can write in the folder of $f"
+        chmod 0600 -- "$f"
+        CMD_FILES+=("$f")
+    done
+    [ "${#CMD_FILES[@]}" = 0 ] || CMD_STATE="$(cmd_state)"
     log "building $SRC_SHA as uid $BUILD_UID"
     # The build user (code of the built tree) gets exactly the variables below and no secret: take
     # the export off every other variable (not unset: the caller may export a name this script uses,
@@ -121,8 +142,12 @@ if [ "$MODE" = build ]; then
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
     # nothing the build user started outlives the build, whether it failed or not
-    # With the "--": the kill of procps-ng 4.0.4 (Ubuntu) refuses "-9 -1". A failure shows below: a process is left
-    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || true
+    # With the "--": the kill of procps-ng 4.0.4 (Ubuntu) refuses "-9 -1". The kill runs as the build
+    # user, whose code can read its environment: it gets PATH only, as this step's holds the forge's
+    # automatic token. His code can also end it first, and processes that keep forking can slip past the
+    # look at /proc below: a kill that failed stops the step
+    kill_rc=0
+    env -i PATH="$PATH" setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || kill_rc=$?
     # SIGKILL is delivered asynchronously: a killed task first finishes the system call it is in (a rename
     # or symlink into OUT could land after the checks below). Wait, at most 30 s, until every process whose
     # real uid is the build user's has exited; a zombie (State Z) has no system call in flight and may never
@@ -143,6 +168,8 @@ if [ "$MODE" = build ]; then
     for _ in $(seq 300); do build_user_alive || break; sleep 0.1; done
     ! build_user_alive || die "build user processes did not exit"
     [ "${build_rc:-0}" = 0 ] || die "build failed"
+    [ "$kill_rc" = 0 ] || die "cannot end the processes of the build user (exit $kill_rc): the release step would run beside them"
+    [ -z "$CMD_STATE" ] || [ "$(cmd_state 2>&1)" = "$CMD_STATE" ] || die "the runner's command files were changed during the build"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,
     # for each name, nothing or a regular file with no other name (a hard link is a link too)
