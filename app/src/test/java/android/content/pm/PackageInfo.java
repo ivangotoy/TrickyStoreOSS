@@ -4,7 +4,7 @@
 
 package android.content.pm;
 
-/** Test-only stand-in for android.jar's PackageInfo, whose constructor and methods throw in unit tests. */
+/** Test-only stand-in for android.jar's PackageInfo: the members the owner fingerprint and the application id read. */
 public class PackageInfo {
     public String packageName;
     public SigningInfo signingInfo;

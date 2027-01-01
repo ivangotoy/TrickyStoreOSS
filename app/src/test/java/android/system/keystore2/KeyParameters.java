@@ -6,7 +6,7 @@ package android.system.keystore2;
 
 import android.hardware.security.keymint.KeyParameter;
 
-/** Test-only stand-in for the hidden parcelable (the :stub project is compileOnly, absent from unit tests). */
+/** Test-only stand-in for the hidden parcelable (CreateOperationResponse.parameters is typed with it). */
 public class KeyParameters {
     public KeyParameter[] keyParameter;
 }

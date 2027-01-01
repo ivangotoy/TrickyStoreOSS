@@ -8,7 +8,7 @@ import android.hardware.security.keymint.KeyParameter;
 import android.os.Parcel;
 import android.os.Parcelable;
 
-/** Test-only stand-in for the hidden parcelable (KeyMetadata.authorizations is typed with it). */
+/** Test-only stand-in for the hidden parcelable (KeyMetadata.authorizations is typed with it); its own parcel layout. */
 public class Authorization implements Parcelable {
     public KeyParameter keyParameter;
     public int securityLevel = 0;

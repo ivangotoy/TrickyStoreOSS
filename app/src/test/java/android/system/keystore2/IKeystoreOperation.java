@@ -10,7 +10,7 @@ import android.os.IInterface;
 
 /**
  * Test-only stand-in for the hidden AIDL interface (the :stub project is compileOnly, so it is absent
- * from unit tests). A createOperation reply carries the operation as its own binder.
+ * from unit tests): the interface methods, and a Stub that is its own binder, for the reply of createOperation.
  */
 public interface IKeystoreOperation extends IInterface {
     void updateAad(byte[] aadInput);

@@ -9,7 +9,7 @@ import android.os.Parcelable;
 
 /**
  * Test-only stand-in for the hidden parcelable: tag and value, as KeyGenParameters reads them. The parcel
- * layout is this stand-in's own.
+ * layout is this stand-in's own (tag, then the value).
  */
 public class KeyParameter implements Parcelable {
     public int tag = 0;
@@ -20,7 +20,7 @@ public class KeyParameter implements Parcelable {
         public KeyParameter createFromParcel(Parcel in) {
             KeyParameter p = new KeyParameter();
             p.tag = in.readInt();
-            p.value = KeyParameterValue.readFromParcel(in);
+            p.value = in.readBoolean() ? KeyParameterValue.readFrom(in) : null;
             return p;
         }
 
@@ -38,6 +38,7 @@ public class KeyParameter implements Parcelable {
     @Override
     public void writeToParcel(Parcel out, int flags) {
         out.writeInt(tag);
-        value.writeToParcel(out);
+        out.writeBoolean(value != null);
+        if (value != null) value.writeTo(out);
     }
 }

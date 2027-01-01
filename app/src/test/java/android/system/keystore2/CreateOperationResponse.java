@@ -8,8 +8,8 @@ import android.os.Parcel;
 import android.os.Parcelable;
 
 /**
- * Test-only stand-in for the hidden parcelable: what createOperation answers. The parcel layout is this stand-in's
- * own: the operation's binder only.
+ * Test-only stand-in for the hidden parcelable, the reply of createOperation. The parcel carries the operation's
+ * binder only, which here is the operation itself.
  */
 public class CreateOperationResponse implements Parcelable {
     public IKeystoreOperation iOperation;

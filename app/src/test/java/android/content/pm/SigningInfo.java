@@ -4,8 +4,8 @@
 
 package android.content.pm;
 
-/** Test-only stand-in for android.jar's SigningInfo, whose methods throw in unit tests. */
-public class SigningInfo {
+/** Test-only stand-in for android.jar's SigningInfo: an app signed with the given certificates. */
+public final class SigningInfo {
     private final Signature[] history;
 
     public SigningInfo(Signature... history) {

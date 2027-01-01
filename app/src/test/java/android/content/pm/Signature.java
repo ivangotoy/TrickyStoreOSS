@@ -4,12 +4,12 @@
 
 package android.content.pm;
 
-/** Test-only stand-in for android.jar's Signature, whose methods throw in unit tests. */
+/** Test-only stand-in for android.jar's Signature: the bytes it was made of. */
 public class Signature {
     private final byte[] bytes;
 
     public Signature(byte[] bytes) {
-        this.bytes = bytes;
+        this.bytes = bytes.clone();
     }
 
     public byte[] toByteArray() {

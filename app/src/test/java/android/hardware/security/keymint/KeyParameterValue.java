@@ -7,146 +7,160 @@ package android.hardware.security.keymint;
 import android.os.Parcel;
 
 /**
- * Test-only stand-in for the hidden union: the arms the module builds and reads. A number read through another arm
- * than it was made with throws, as the AIDL union does; the blob and boolean getters answer null and false there.
+ * Test-only stand-in for the hidden union: one arm is set, reading another one throws, as in the AIDL class (only
+ * getBlob answers null then, for tests that look for the blob among all parameters). The parcel layout is this
+ * stand-in's own.
  */
 public final class KeyParameterValue {
-    private String arm;
-    private long number;
-    private byte[] blob;
+    private static final int ALGORITHM = 1;
+    private static final int BLOCK_MODE = 2;
+    private static final int PADDING_MODE = 3;
+    private static final int DIGEST = 4;
+    private static final int EC_CURVE = 5;
+    private static final int ORIGIN = 6;
+    private static final int KEY_PURPOSE = 7;
+    private static final int HARDWARE_AUTHENTICATOR_TYPE = 8;
+    private static final int SECURITY_LEVEL = 9;
+    private static final int BOOL_VALUE = 10;
+    private static final int INTEGER = 11;
+    private static final int LONG_INTEGER = 12;
+    private static final int DATE_TIME = 13;
+    private static final int BLOB = 14;
 
-    private static KeyParameterValue of(String arm, long number, byte[] blob) {
-        KeyParameterValue v = new KeyParameterValue();
-        v.arm = arm;
-        v.number = number;
-        v.blob = blob;
-        return v;
+    private final int arm;
+    private final long number;
+    private final byte[] bytes;
+
+    private KeyParameterValue(int arm, long number, byte[] bytes) {
+        this.arm = arm;
+        this.number = number;
+        this.bytes = bytes;
     }
 
-    private long number(String wanted) {
-        if (!wanted.equals(arm)) throw new IllegalStateException("bad access: " + wanted + " of " + arm);
+    private long number(int wanted) {
+        if (arm != wanted) throw new IllegalStateException("bad access: arm " + wanted + " of a value with arm " + arm);
         return number;
     }
 
-    void writeToParcel(Parcel out) {
-        out.writeString(arm);
-        out.writeLong(number);
-        out.writeByteArray(blob);
-    }
-
-    static KeyParameterValue readFromParcel(Parcel in) {
-        return of(in.readString(), in.readLong(), in.createByteArray());
-    }
-
     public static KeyParameterValue algorithm(int value) {
-        return of("algorithm", value, null);
+        return new KeyParameterValue(ALGORITHM, value, null);
     }
 
     public int getAlgorithm() {
-        return (int) number("algorithm");
+        return (int) number(ALGORITHM);
     }
 
     public static KeyParameterValue blockMode(int value) {
-        return of("blockMode", value, null);
+        return new KeyParameterValue(BLOCK_MODE, value, null);
     }
 
     public int getBlockMode() {
-        return (int) number("blockMode");
+        return (int) number(BLOCK_MODE);
     }
 
     public static KeyParameterValue paddingMode(int value) {
-        return of("paddingMode", value, null);
+        return new KeyParameterValue(PADDING_MODE, value, null);
     }
 
     public int getPaddingMode() {
-        return (int) number("paddingMode");
+        return (int) number(PADDING_MODE);
     }
 
     public static KeyParameterValue digest(int value) {
-        return of("digest", value, null);
+        return new KeyParameterValue(DIGEST, value, null);
     }
 
     public int getDigest() {
-        return (int) number("digest");
+        return (int) number(DIGEST);
     }
 
     public static KeyParameterValue ecCurve(int value) {
-        return of("ecCurve", value, null);
+        return new KeyParameterValue(EC_CURVE, value, null);
     }
 
     public int getEcCurve() {
-        return (int) number("ecCurve");
+        return (int) number(EC_CURVE);
     }
 
     public static KeyParameterValue origin(int value) {
-        return of("origin", value, null);
+        return new KeyParameterValue(ORIGIN, value, null);
     }
 
     public int getOrigin() {
-        return (int) number("origin");
+        return (int) number(ORIGIN);
     }
 
     public static KeyParameterValue keyPurpose(int value) {
-        return of("keyPurpose", value, null);
+        return new KeyParameterValue(KEY_PURPOSE, value, null);
     }
 
     public int getKeyPurpose() {
-        return (int) number("keyPurpose");
+        return (int) number(KEY_PURPOSE);
     }
 
     public static KeyParameterValue hardwareAuthenticatorType(int value) {
-        return of("hardwareAuthenticatorType", value, null);
+        return new KeyParameterValue(HARDWARE_AUTHENTICATOR_TYPE, value, null);
     }
 
     public int getHardwareAuthenticatorType() {
-        return (int) number("hardwareAuthenticatorType");
+        return (int) number(HARDWARE_AUTHENTICATOR_TYPE);
     }
 
     public static KeyParameterValue securityLevel(int value) {
-        return of("securityLevel", value, null);
+        return new KeyParameterValue(SECURITY_LEVEL, value, null);
     }
 
     public int getSecurityLevel() {
-        return (int) number("securityLevel");
-    }
-
-    public static KeyParameterValue integer(int value) {
-        return of("integer", value, null);
-    }
-
-    public int getInteger() {
-        return (int) number("integer");
-    }
-
-    public static KeyParameterValue longInteger(long value) {
-        return of("longInteger", value, null);
-    }
-
-    public long getLongInteger() {
-        return number("longInteger");
-    }
-
-    public static KeyParameterValue dateTime(long value) {
-        return of("dateTime", value, null);
-    }
-
-    public long getDateTime() {
-        return number("dateTime");
-    }
-
-    public static KeyParameterValue blob(byte[] value) {
-        return of("blob", 0, value);
-    }
-
-    public byte[] getBlob() {
-        return blob;
+        return (int) number(SECURITY_LEVEL);
     }
 
     public static KeyParameterValue boolValue(boolean value) {
-        return of("boolValue", value ? 1 : 0, null);
+        return new KeyParameterValue(BOOL_VALUE, value ? 1 : 0, null);
     }
 
     public boolean getBoolValue() {
-        return "boolValue".equals(arm) && number != 0;
+        return number(BOOL_VALUE) != 0;
+    }
+
+    public static KeyParameterValue integer(int value) {
+        return new KeyParameterValue(INTEGER, value, null);
+    }
+
+    public int getInteger() {
+        return (int) number(INTEGER);
+    }
+
+    public static KeyParameterValue longInteger(long value) {
+        return new KeyParameterValue(LONG_INTEGER, value, null);
+    }
+
+    public long getLongInteger() {
+        return number(LONG_INTEGER);
+    }
+
+    public static KeyParameterValue dateTime(long value) {
+        return new KeyParameterValue(DATE_TIME, value, null);
+    }
+
+    public long getDateTime() {
+        return number(DATE_TIME);
+    }
+
+    public static KeyParameterValue blob(byte[] value) {
+        return new KeyParameterValue(BLOB, 0, value);
+    }
+
+    public byte[] getBlob() {
+        return bytes;
+    }
+
+    void writeTo(Parcel out) {
+        out.writeInt(arm);
+        out.writeLong(number);
+        out.writeByteArray(bytes);
+    }
+
+    static KeyParameterValue readFrom(Parcel in) {
+        return new KeyParameterValue(in.readInt(), in.readLong(), in.createByteArray());
     }
 }

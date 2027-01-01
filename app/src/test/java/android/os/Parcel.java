@@ -4,6 +4,12 @@
 
 package android.os;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -12,9 +18,10 @@ import java.util.List;
  * slots with the byte widths of the platform encoding (int 4, long 8, string and byte array a length word
  * plus padded data), so dataPosition and dataAvail measure what a hook reads. Exceptions use the
  * platform's codes for the cases the app writes (none and service-specific). Only the members the app's
- * hooks and its tests use; marshall and unmarshall are in {@link ParcelBytes}.
+ * hooks and its tests use. marshall and unmarshall use an encoding of this stand-in's own, for what the app
+ * stores and reads back itself; a parcel with a binder is not marshalled, as on the platform.
  */
-public final class Parcel extends ParcelBytes {
+public final class Parcel {
     private static final int EX_SERVICE_SPECIFIC = -8;
     private static final int EX_ILLEGAL_STATE = -5;
 
@@ -30,21 +37,6 @@ public final class Parcel extends ParcelBytes {
 
     private final List<Slot> slots = new ArrayList<>();
     private int index = 0;
-
-    @Override
-    Object[][] values() {
-        Object[][] values = new Object[slots.size()][];
-        for (int i = 0; i < values.length; i++) {
-            Slot s = slots.get(i);
-            values[i] = new Object[] {s.value instanceof NullValue ? null : s.value, s.width};
-        }
-        return values;
-    }
-
-    @Override
-    void addValue(Object value, int width) {
-        put(value == null ? new NullValue() : value, width);
-    }
 
     public static Parcel obtain() {
         return new Parcel();
@@ -230,4 +222,59 @@ public final class Parcel extends ParcelBytes {
     }
 
     private static final class NullValue {}
+
+    public byte[] marshall() {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            for (Slot s : slots) {
+                out.writeInt(s.width);
+                if (s.value instanceof Integer) {
+                    out.writeByte('i');
+                    out.writeInt((Integer) s.value);
+                } else if (s.value instanceof Long) {
+                    out.writeByte('l');
+                    out.writeLong((Long) s.value);
+                } else if (s.value instanceof String || s.value instanceof byte[]) {
+                    boolean text = s.value instanceof String;
+                    byte[] b = text ? ((String) s.value).getBytes(StandardCharsets.UTF_8) : (byte[]) s.value;
+                    out.writeByte(text ? 's' : 'b');
+                    out.writeInt(b.length);
+                    out.write(b);
+                } else if (s.value instanceof NullValue) {
+                    out.writeByte('n');
+                } else {
+                    throw new IllegalStateException("marshall of a parcel with a binder");
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    public void unmarshall(byte[] data, int offset, int length) {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, offset, length))) {
+            while (in.available() > 0) {
+                int width = in.readInt();
+                int type = in.readByte();
+                if (type == 'i') {
+                    put(in.readInt(), width);
+                } else if (type == 'l') {
+                    put(in.readLong(), width);
+                } else if (type == 's' || type == 'b') {
+                    int size = in.readInt();
+                    if (size < 0 || size > in.available()) throw new IllegalArgumentException("not a marshalled parcel");
+                    byte[] b = new byte[size];
+                    in.readFully(b);
+                    put(type == 's' ? new String(b, StandardCharsets.UTF_8) : b, width);
+                } else if (type == 'n') {
+                    put(new NullValue(), width);
+                } else {
+                    throw new IllegalArgumentException("not a marshalled parcel");
+                }
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("not a marshalled parcel", e);
+        }
+    }
 }
