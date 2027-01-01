@@ -112,7 +112,7 @@ A package inherits anything it does not set from the global block. For example: 
 
 The keys are `system`, `vendor`, `boot`, and `all`. `all` sets all three at once and any single key overrides it.
 
-Dates can be written as `YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM`, or `YYYYMM`. A value that is no valid date or keyword makes attestations omit that patch level. `YYYY`, `MM`, and `DD` work as placeholders for the current year, month, and day; they resolve on every attestation, so `YYYY-MM-05` always lands on the 5th of the current month.
+Dates can be written as `YYYY-MM-DD`, `YYYYMMDD`, `YYYY-MM`, or `YYYYMM`. A value that is no valid date or keyword makes attestations omit that patch level. `YYYY`, `MM`, and `DD` work as placeholders for the current year, month, and day; they resolve on every attestation, so `YYYY-MM-05` always lands on the 5th of the current month. A level that is set nowhere behaves like `prop`.
 
 When the file loads, every line it ignores (a line without `key=value` in a multi-line section, an unknown key) and every value no attestation can use is reported once in the log as a `security_patch.txt:` warning. Date placeholders are checked against the day the file loads.
 
@@ -176,7 +176,7 @@ serviceErrorCode=none|<keystore2 error code>
 teeBroken=false|true|unknown
 ```
 
-`AVAILABLE` selects leaf hacking, `FAILED` certificate generation; `UNAVAILABLE` (probe not finished, for example keystore2 not ready yet) leaves automatic-mode packages alone until a re-probe succeeds.
+`AVAILABLE` selects leaf hacking, `FAILED` certificate generation; `UNAVAILABLE` (probe not finished, for example keystore2 not ready yet) leaves automatic-mode packages alone until a re-probe ends with `AVAILABLE` or `FAILED` (Android 12 and newer, at most six re-probes per daemon start).
 
 ### Logs
 
@@ -186,20 +186,20 @@ The daemon and the injected library log to logcat with the tag `TrickyStoreOSS`:
 logcat -s TrickyStoreOSS
 ```
 
-Keybox loading, `security_patch.txt` warnings and the probe result are reported there. The supervisor in `service.sh` writes the daemon's start and exit lines to the same log. When the supervisor gives up restarting the daemon, it also puts `Daemon stopped by the supervisor (see logcat -s TrickyStoreOSS).` in front of the module's description, so the root manager shows it; the next boot takes it off.
+Keybox loading, `security_patch.txt` warnings and the probe result are reported there. The supervisor in `service.sh` writes a line for every daemon exit to the same log. When the supervisor gives up restarting the daemon, it also puts `Daemon stopped by the supervisor (see logcat -s TrickyStoreOSS).` in front of the module's description, so the root manager shows it; the next boot takes it off.
 
 ---
 
 ## Building
 
-The module zip is built with Gradle (JDK 26, Android SDK and NDK), with the submodules checked out:
+The module zip is built with Gradle (JDK 26, Android SDK with NDK and CMake 3.28 or newer), with the submodules checked out:
 
 ```
 git submodule update --init --recursive
 ./gradlew assembleRelease
 ```
 
-The zip is written to `out/`. This fork's changes on top of upstream are listed in [FORK-CHANGELOG.md](FORK-CHANGELOG.md), which the module's update feed links as its changelog; `changelog.md` holds upstream's release notes.
+The zip is written to `out/`. This plain build uses the NDK r29 that upstream pins; the released zips are built with NDK r30, which `build()` in `.forgejo/module-ci.conf` sets before it calls Gradle. This fork's changes on top of upstream are listed in [FORK-CHANGELOG.md](FORK-CHANGELOG.md), which the module's update feed links as its changelog; `changelog.md` holds upstream's release notes.
 
 Gradle checks the wrapper distribution against `distributionSha256Sum` in `gradle/wrapper/gradle-wrapper.properties` and every downloaded dependency against `gradle/verification-metadata.xml`. After changing the Gradle version, update `distributionSha256Sum` from the `.sha256` file Gradle publishes next to the distribution; after changing a dependency or plugin, regenerate the metadata from an empty Gradle home:
 
