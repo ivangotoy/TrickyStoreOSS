@@ -1,7 +1,7 @@
 #!/bin/sh
 # .forgejo/module-ci.sh build: whatever the build user started is killed after the build, failed
 # or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the test
-# user may well be the build uid, and `kill -9 -1` would end this session).
+# user may well be the build uid, and `kill -9 -- -1` would end this session).
 set -u
 
 ROOT=$(unset CDPATH; cd -- "$(dirname -- "$0")/.." && pwd)
@@ -68,7 +68,7 @@ for kind in ok failed; do
     [ "$rc" -ne 0 ] && grep -q "stub build failed" "$w/out.log" || fail "failing build: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
   fi
   ! grep -q "unbound variable" "$w/out.log" || fail "$kind build: unbound variable"
-  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
+  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
 done
 
 # The real build() of .forgejo/module-ci.conf (no upstream check here: UPSTREAM_URL cleared) runs
@@ -148,7 +148,7 @@ EOF
     [ ! -e "$w/.ci-home/gradle-ran" ] || fail "$kind: Gradle ran without the r30 rewrite"
     [ ! -e "$w/.ci-out/module.zip" ] || fail "$kind: a module zip was left"
   fi
-  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
+  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$w/setpriv.log" || fail "$kind build: build user's processes not killed"
 done
 
 # After the build user's processes are killed, root reads .ci-out/upstream-desc and writes
@@ -168,7 +168,7 @@ shape() {
   rc=0
   (cd "$w" && env PATH="$TMP/bin:$PATH" CI_PROC_ROOT="${proc:-$TMP/proc-none}" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.invalid \
     REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
-  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log" || fail "$1: build user's processes not killed"
+  grep -q 'kill-requested .*--reuid=1000 .*kill -9 -- -1' "$w/setpriv.log" || fail "$1: build user's processes not killed"
   if [ "$2" = ok ]; then
     [ "$rc" -eq 0 ] || fail "$1: rc=$rc, $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
   else

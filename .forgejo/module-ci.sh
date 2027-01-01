@@ -121,7 +121,8 @@ if [ "$MODE" = build ]; then
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
     # nothing the build user started outlives the build, whether it failed or not
-    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
+    # With the "--": the kill of procps-ng 4.0.4 (Ubuntu) refuses "-9 -1". A failure shows below: a process is left
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 || true
     # SIGKILL is delivered asynchronously: a killed task first finishes the system call it is in (a rename
     # or symlink into OUT could land after the checks below). Wait, at most 30 s, until every process whose
     # real uid is the build user's has exited; a zombie (State Z) has no system call in flight and may never
