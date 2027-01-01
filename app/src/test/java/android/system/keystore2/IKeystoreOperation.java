@@ -4,13 +4,13 @@
 
 package android.system.keystore2;
 
+import android.os.Binder;
 import android.os.IBinder;
 import android.os.IInterface;
 
 /**
  * Test-only stand-in for the hidden AIDL interface (the :stub project is compileOnly, so it is absent
- * from unit tests). Stub is not a Binder here: SoftwareOperationBinder only needs the interface
- * methods.
+ * from unit tests): the interface methods, and a Stub that is its own binder, for the reply of createOperation.
  */
 public interface IKeystoreOperation extends IInterface {
     void updateAad(byte[] aadInput);
@@ -21,10 +21,10 @@ public interface IKeystoreOperation extends IInterface {
 
     void abort() throws android.os.RemoteException;
 
-    abstract class Stub implements IKeystoreOperation {
+    abstract class Stub extends Binder implements IKeystoreOperation {
         @Override
         public IBinder asBinder() {
-            return null;
+            return this;
         }
     }
 }
