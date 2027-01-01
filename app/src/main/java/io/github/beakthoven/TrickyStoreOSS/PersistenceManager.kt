@@ -49,6 +49,9 @@ object PersistenceManager {
 
     private fun uidLock(uid: Int): Any = uidLocks[uid and 63]
 
+    // records of another or unknown owner: they stay on the disk and do not count for the owner of now
+    private val withheld = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
+
     data class PersistedKey(
         val uid: Int,
         val alias: String,
@@ -135,8 +138,8 @@ object PersistenceManager {
             require(parent.setExecutable(true, true) || parent.canExecute())
             val snapshot = serializeSnapshot(uid, alias, securityLevel, skipLeafHack, nspace, domain, keyPair, secretKey, chain, metadataBytes, params, useState, ownerIdentityFingerprint)
             require(snapshot.size <= MAX_RECORD_BYTES)
-            require(snapshot.size <= file.length() || snapshot.size + parent.listFiles().orEmpty()
-                .filter { it.name.endsWith(".bin") && it != file }.sumOf { it.length() } <= MAX_UID_BYTES) { "no room left for key records" }
+            require(snapshot.size <= file.length() && file !in withheld || snapshot.size + parent.listFiles().orEmpty()
+                .filter { it.name.endsWith(".bin") && it != file && it !in withheld }.sumOf { it.length() } <= MAX_UID_BYTES) { "no room left for key records" }
             val tmp = File(parent, "${file.name}.tmp")
             tmpFile = tmp
             FileOutputStream(tmp).use { fos ->
@@ -147,6 +150,7 @@ object PersistenceManager {
             }
             android.system.Os.chmod(parent.absolutePath, 0x1c0)
             android.system.Os.rename(tmp.absolutePath, file.absolutePath)
+            withheld.remove(file)
             val directoryFd = android.system.Os.open(
                 parent.absolutePath,
                 android.system.OsConstants.O_RDONLY,
@@ -283,10 +287,6 @@ object PersistenceManager {
             .forEach { file ->
                 val uidDir = file.parentFile!!.name
                 val bytes = (loadedBytes[uidDir] ?: 0L) + file.length()
-                if (bytes > MAX_UID_BYTES) {
-                    if (fullUids.add(uidDir)) Logger.w("Skipped key records of uid=$uidDir above $MAX_UID_BYTES bytes")
-                    return@forEach
-                }
                 val raw = runCatching {
                     DataInputStream(file.inputStream().buffered()).use { ins ->
                         require(file.length() in 1..MAX_RECORD_BYTES.toLong())
@@ -452,6 +452,7 @@ object PersistenceManager {
                         if (ownerIdentityForUid != null) {
                             val currentFingerprint = ownerIdentityForUid(uid)
                             if (ownerIdentityFingerprint == null || currentFingerprint == null || !ownerIdentityFingerprint.contentEquals(currentFingerprint)) {
+                                withheld.add(file)
                                 Logger.w(
                                     if (version == LEGACY_FORMAT_VERSION && ownerIdentityFingerprint == null)
                                         "Preserved legacy format-3 key uid=$uid alias=$alias on disk; owner identity is unavailable, key access withheld, re-enrollment required"
@@ -460,6 +461,11 @@ object PersistenceManager {
                                 )
                                 return@runCatching
                             }
+                        }
+                        withheld.remove(file)
+                        if (bytes > MAX_UID_BYTES) {
+                            if (fullUids.add(uidDir)) Logger.w("Skipped key records of uid=$uidDir above $MAX_UID_BYTES bytes")
+                            return@runCatching
                         }
                         result.add(
                             PersistedKey(

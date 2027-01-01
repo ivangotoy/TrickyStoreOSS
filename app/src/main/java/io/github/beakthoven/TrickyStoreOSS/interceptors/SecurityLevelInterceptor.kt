@@ -407,7 +407,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 val aFlags = data.readInt()
                 val entropy = data.createByteArray()
                 // a real key replacing a forged alias must reach the post-hook so the forged state is dropped
-                val forgedAlias = keyDescriptor.alias?.let { Key(callingUid, it) }?.takeIf { keys.containsKey(it) }
+                val forgedAlias = keyDescriptor.alias?.let { Key(callingUid, it) }?.takeIf { keys.containsKey(it) || PersistenceManager.hasRecord(callingUid, it.alias) }
                 fun passThrough(): Result = forgedAlias?.let { cleanupOnlyKeygens.add(it); Continue } ?: Skip
                 val hasSoftwareTarget = PkgConfig.needGenerate(callingUid)
                 val hasLeafTarget = PkgConfig.needHack(callingUid)
@@ -624,7 +624,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                 data.enforceInterface(IKeystoreSecurityLevel.DESCRIPTOR)
                 val keyDescriptor = data.readTypedObject(KeyDescriptor.CREATOR) ?: return@runCatching null
                 recordRealKeygen(keyDescriptor.alias)
-                if (keys.containsKey(Key(callingUid, keyDescriptor.alias))) {
+                if (keys.containsKey(Key(callingUid, keyDescriptor.alias)) || PersistenceManager.hasRecord(callingUid, keyDescriptor.alias)) {
                     // the real keystore now owns this alias; stop serving the forged key it replaced
                     if (cleanupKey(callingUid, keyDescriptor.alias)) {
                         Logger.i("Dropped forged state replaced by a real key uid=$callingUid alias=${keyDescriptor.alias}")
@@ -691,7 +691,7 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
     private fun hasForgedAlias(callingUid: Int, data: Parcel): Boolean =
         runCatching {
             data.enforceInterface(IKeystoreSecurityLevel.DESCRIPTOR)
-            data.readTypedObject(KeyDescriptor.CREATOR)?.alias?.let { keys.containsKey(Key(callingUid, it)) } == true
+            data.readTypedObject(KeyDescriptor.CREATOR)?.alias?.let { keys.containsKey(Key(callingUid, it)) || PersistenceManager.hasRecord(callingUid, it) } == true
         }.getOrDefault(false)
 
     private fun storeGeneratedKey(

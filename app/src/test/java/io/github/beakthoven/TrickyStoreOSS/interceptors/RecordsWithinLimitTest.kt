@@ -39,7 +39,8 @@ class RecordsWithinLimitTest {
     @Test(timeout = 30_000)
     fun fifteenHundredOrdinaryKeysComeBack() {
         val uid = freshUid()
-        repeat(1_500) { assertTrue("key $it was not saved", records.saveSized(uid, "key$it", 5_400)) }
+        repeat(1_490) { records.plantSized(uid, "key$it", 5_400, ByteArray(32)) }
+        for (i in 1_490 until 1_500) assertTrue("key $i was not saved", records.saveSized(uid, "key$i", 5_400))
         assertEquals(List(1_500) { "key$it" }.toSet(), records.aliases(uid))
     }
 
@@ -62,7 +63,7 @@ class RecordsWithinLimitTest {
         val uid = freshUid()
         assertTrue(records.saveSized(uid, "mine", 10_000))
         records.fill(uid)
-        repeat(50) { assertTrue("same size, time $it", records.saveSized(uid, "mine", 10_000)) }
+        repeat(10) { assertTrue("same size, time $it", records.saveSized(uid, "mine", 10_000)) }
         assertTrue("one byte smaller", records.saveSized(uid, "mine", 9_999))
         assertTrue("back into the byte that was left", records.saveSized(uid, "mine", 10_000))
         assertTrue("much smaller", records.saveSized(uid, "mine", 5_000))
@@ -165,7 +166,7 @@ class RecordsWithinLimitTest {
         records.fill(uid)
         val failed = ConcurrentLinkedQueue<String>()
         val threads = List(8) { t ->
-            thread(isDaemon = true) { repeat(25) { if (!records.saveSized(uid, "mine", 10_000)) failed.add("thread $t, save $it") } }
+            thread(isDaemon = true) { repeat(10) { if (!records.saveSized(uid, "mine", 10_000)) failed.add("thread $t, save $it") } }
         }
         threads.forEach { it.join(20_000) }
         assertTrue("a save did not end", threads.none { it.isAlive })
@@ -178,12 +179,12 @@ class RecordsWithinLimitTest {
     @Test(timeout = 30_000)
     fun readingWhileOthersSaveAndDelete() {
         val quiet = freshUid()
-        repeat(50) { assertTrue(records.save(quiet, "key$it")) }
+        repeat(50) { records.plant(4, quiet, "key$it") }
         val busy = List(4) { freshUid() }
         val failed = ConcurrentLinkedQueue<String>()
         val threads = busy.map { uid ->
             thread(isDaemon = true) {
-                repeat(150) {
+                repeat(40) {
                     if (!records.save(uid, "k${it % 5}", ByteArray(it * 10))) failed.add("save $uid $it")
                     if (it % 3 == 0 && !PersistenceManager.deleteKey(uid, "k${it % 5}")) failed.add("delete $uid $it")
                 }

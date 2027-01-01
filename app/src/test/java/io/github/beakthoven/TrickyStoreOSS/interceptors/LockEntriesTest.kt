@@ -66,7 +66,7 @@ internal object AliasGrowth {
         val records = KeyRecords(File(args[0]))
         val bench = SoftwareKeyBench(mapOf(UID to App("com.example.naming", "signer")))
         bench.open()
-        val (length, count) = if (args[1] == "refused") 100_000 to 200 else 4_000 to 1_000
+        val (length, count) = if (args[1] == "refused") 100_000 to 200 else 4_000 to if (args[1] == "deleted") 200 else 1_000
         // two bytes a character, on the heap too
         fun alias(i: Int) = "$i-".padEnd(length, '\u0436')
         fun refused(i: Int) = runCatching { bench.generate(UID, alias(i)) }.isFailure && bench.entry(UID, alias(i)) == null

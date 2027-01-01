@@ -16,6 +16,7 @@ import android.system.keystore2.KeyEntryResponse
 import android.system.keystore2.ResponseCode
 import io.github.beakthoven.TrickyStoreOSS.CertificateHack
 import io.github.beakthoven.TrickyStoreOSS.CertificateUtils
+import io.github.beakthoven.TrickyStoreOSS.PersistenceManager
 import io.github.beakthoven.TrickyStoreOSS.config.PkgConfig
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.createTypedObjectReply
 import io.github.beakthoven.TrickyStoreOSS.interceptors.InterceptorUtils.errorReply
@@ -180,7 +181,8 @@ object Keystore2Interceptor : BaseKeystoreInterceptor() {
                         return@runCatching errorReply(ResponseCode.PERMISSION_DENIED, "DELETE permission not granted")
                     }
                     val key = resolved?.key
-                    if (resolved?.allowed == true && key != null && SecurityLevelInterceptor.keys.containsKey(key)) {
+                    if (resolved?.allowed == true && key != null && (SecurityLevelInterceptor.keys.containsKey(key) ||
+                            keyDescriptor.domain == Domain.APP && PersistenceManager.hasRecord(key.uid, key.alias))) {
                         // a real key may sit under the same alias: alias-addressed deletes also go to keystore2
                         val decision = DeleteForwarding.preDecision(
                             SecurityLevelInterceptor.cleanupKey(key.uid, key.alias),

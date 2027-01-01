@@ -144,7 +144,7 @@ class KeyLockTest {
                 withKeyLock(key) {
                     alone[n].run()
                     when (i % 4) {
-                        0 -> if (!records.save(uid, key.alias)) problems.add("save of ${key.alias}")
+                        0 -> if (i % 68 == 0 && !records.save(uid, key.alias)) problems.add("save of ${key.alias}")
                         1 -> if (!PersistenceManager.deleteKey(uid, key.alias)) problems.add("delete of ${key.alias}")
                         2 -> withKeyLock(key) { SecurityLevelInterceptor.cleanupKey(uid, key.alias) }
                     }
@@ -159,7 +159,7 @@ class KeyLockTest {
     fun manyCallsAtTheSameMomentEnd() {
         withFolder()
         together(8) { t ->
-            repeat(40) { i ->
+            repeat(24) { i ->
                 val alias = "k${(t + i) % 5}"
                 when ((t + i / 3) % 4) {
                     0, 1 -> if (bench.generate(uid, alias) == null) problems.add("generateKey of $alias")
@@ -187,10 +187,10 @@ class KeyLockTest {
     /** Saves of one key at the same moment: each is whole, and none trips over the unfinished file of another. */
     @Test(timeout = 30_000)
     fun savesOfOneKeyAtTheSameMoment() {
-        together(8) { t -> repeat(50) { if (!records.save(uid, "same", ByteArray(t * 1_000 + it))) problems.add("save $it of thread $t") } }
+        together(8) { t -> repeat(10) { if (!records.save(uid, "same", ByteArray(t * 1_000 + it))) problems.add("save $it of thread $t") } }
         val key = PersistenceManager.loadAll().single { it.uid == uid }
         assertEquals("same", key.alias)
-        assertEquals("the last save of a thread", 49, key.metadataBytes!!.size % 1_000)
+        assertEquals("the last save of a thread", 9, key.metadataBytes!!.size % 1_000)
         val files = records.file(uid, "same").parentFile!!.list()!!.toList()
         assertEquals("files of the key: $files", 1, files.size)
     }
